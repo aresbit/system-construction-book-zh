@@ -1,0 +1,12 @@
+# 素材与下载物不进仓库（书本身自包含）
+material/
+
+# 虚拟环境 / 缓存
+.venv/
+__pycache__/
+*.pyc
+
+# 系统与编辑器
+.DS_Store
+.idea/
+.vscode/

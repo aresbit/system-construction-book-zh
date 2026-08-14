@@ -1,0 +1,15 @@
+# Jekyll configuration (GitHub Pages) — math settings are critical, see math-rendering.md
+title: 系统构建 —— 中译版
+description: 苏黎世联邦理工学院《System Construction 2019》中译技术书
+
+markdown: kramdown
+kramdown:
+  input: GFM
+  math_engine: mathjax
+
+theme: jekyll-theme-cayman
+
+exclude:
+  - scripts
+  - Gemfile
+  - Gemfile.lock
