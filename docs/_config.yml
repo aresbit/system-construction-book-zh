@@ -1,4 +1,4 @@
-# Jekyll configuration (GitHub Pages) — math settings are critical, see math-rendering.md
+# Jekyll configuration (GitHub Pages); formulas use the $$...$$ convention.
 title: 系统构建 —— 中译版
 description: 苏黎世联邦理工学院《System Construction 2019》中译技术书
 

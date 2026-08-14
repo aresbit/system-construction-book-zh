@@ -1,0 +1,482 @@
+Exception Handling
+Involves close interaction between hardware and software.
+Exception handling is similar to a procedure call with important
+differences:
+ processor prepares exception handling: save* part of the current
+  processor state before execution of the software exception handler
+ assigned to each exception is an exception number, the exception
+  handler's code is accessible via some exception table that is
+  configurable by software
+ exception handlers run in a different processor mode with unrestricted
+  access to the system resources.
+
+                  * in special registers or on the stack – we will go into the details for some architectures 126
+             Recall: ARM Processor Modes
+             ARM from v5 has (at least) seven basic operating modes
+                    Each mode has access to own stack and a different subset of registers
+                    Some operations can only be carried out in a privileged mode
+
+                    Mode         Description / Cause
+                    Supervisor   Reset / Software Interrupt
+
+
+
+
+                                                                                       exceptions
+                    FIQ          Fast Interrupt
+privileged
+
+
+
+
+                    IRQ          Normal Interrupt
+                    Abort        Memory Access Violation
+                    Undef        Undefined Instruction
+
+
+
+
+                                                                                       execution
+                    System       Privileged Mode with same registers as in User Mode
+
+
+
+
+                                                                                        normal
+                    User         Regular Application Mode
+
+
+                                                                                                    127
+Recall: ARM Register Set
+           User/System
+            R0                                             ARM has 37 registers, all 32-bits long
+unbanked
+
+
+
+
+            R1                                             A subset is accessible in each mode
+            R2                                             Register 13 is the Stack Pointer (by convention)
+            R3                                             Register 14 is the Link Register**
+            R4                                             Register 15 is the Program Counter (settable)
+            R5                                             CPSR* is not immediately accessible
+            R6
+            R7           FIQ                            Shadowing
+            R8       R8.FIQ
+            R9       R9.FIQ
+banked
+
+
+
+
+            R10      R10.FIQ
+            R11      R11.FIQ
+            R12      R12.FIQ        IRQ                    SVC                   UND                     ABT
+            R13 SP   R13.FIQ SP   R13.IRQ SP         R13.SVC SP              R13.UND SP             R13.ABT SP
+            R14 LR   R14.FIQ LR   R14.IRQ LR         R14.SVC LR              R14.UND LR             R14.ABT LR
+            R15 PC
+            CPSR*
+                     SPSR*.FIQ    SPSR.IRQ           SPSR.SVC                SPSR.UND               SPSR.ABT
+
+                                      * current / saved processor status register, accessible via MSR / MRS instructions
+                                      ** more than a convention: link register set as side effect of some instructions
+                                                                                                                           128
+Exception handling on ARM
+                    Hardware action at entry (invoked by exception)
+                    R14(exception_mode):= return link
+
+
+
+
+         Hardware
+                    SPSR(exception_mode) := CPSR
+                    CPSR[4:0] := exception_mode number
+                    CPSR[5] := 0 (* execute in ARM state *)
+                    If exception_mode = Reset or FIQ then CPSR[6]=1 (* disable fast IRQ *)
+                    CPSR[7]=1 (* disable normal interrupts *)
+                    PC=exception vector address
+                    STMDB SP!, {R0 .. R11, FP, LR} (* store all non-banked registers on stack *)
+         Software
+
+
+                    ... (* exception handler *)
+
+                    LDMIA SP! {R0..R11,FP,LR} (* read back all non-banked registers from stack*)
+                    SUBS PC,LR, #ofs (* return from interrupt instruction *)
+                    Hardware action at exit (invoked by MOVS or SUBS instruction)
+         HW
+
+
+
+
+                    CPSR := SPSR(exception mode) (* includes a reset of the irq/fiq flag *)
+                    PC := LR – ofs
+
+
+                                                                                                   129
+Initialization of Exceptions
+                                             Fast IRQ Adr     4B
+                                                IRQ Adr       4B
+
+InstallHandler(SWITrap, Platform.SWI);       Not assigned     4B
+                                             Data Abort Adr   4B
+InstallHandler( .... );
+                                              Prefetch Adr    4B
+....                                            SWI Adr       4B
+                                              UNDEF Adr       4B
+                                              RESET Adr       4B
+                                                  FIQ         4B
+                                                  IRQ         4B
+                                             Not assigned     4B
+FOR i := 0 TO 7 DO                            Data Abort      4B
+   SYSTEM.PUT32(ExceptionVectorBase + 4*i,   Prefetch Abort   4B
+      0E59FF018H);                               SWI          4B
+END;                                            UNDEF         4B
+                                                RESET         4B
+
+
+
+
+                                                                   130
+Enable/Disable IRQs
+PROCEDURE EnableIRQs*;                       PROCEDURE DisableIRQs*;
+VAR cpsr: SET32;                             VAR cpsr: SET32;
+BEGIN                                        BEGIN
+   SYSTEM.STPSR(0, cpsr);                       SYSTEM.STPSR(0, cpsr);
+   cpsr :=cpsr - {7};                           cpsr := cpsr + {7, 8};
+   SYSTEM.LDPSR(0, cpsr)                        SYSTEM.LDPSR( 0, cpsr)
+END EnableIRQs;                              END DisableIRQs;
+
+
+
+
+ N Z C V Q     J               GE[3:0]           IT cond        E A     I   F T         mode
+
+ 31    28 27   24 23   20 19             16 15             10 9     8   7   6   5   4              0
+
+
+
+
+                                                     * reverse cmp/sub meaning compared with x86       131
+Install Timer
+Platform.WriteWord(Platform.STC1,
+       Platform.ReadWord(Platform.STCLO)+Platform.TimerInterval);
+Platform.WriteBits (Platform.STCS, {1});
+nextTimerInterrupt := Platform.ReadWord(Platform.STC1);
+EnableIRQ(Platform.SystemTimerIRQ, TRUE);
+
+ Sets bit in IRQEnable registers
+ cf. BCM2835 ARM Peripherals document, Chapter 7, p. 109ff
+
+
+
+
+                                                                    132
+The System Timer on RPI
+ The system timer on RPI is described in
+  BCM2835 document, chapter 12
+ It provides 4 timer match registers, where two
+  of them (1 and 3) are available to the ARM Core.
+ The system timer is either driven by the APB
+  (peripheral bus), running with 1/2 cpu
+  frequency or from the crystal (19.2 MZh).
+ Default source on the RPI is the APB with a
+  timer divider register (described in Quad A7
+  control document) initialized with 0x06aaaab
+  corresponding to a divider of about 19.2 => 1
+  MHz timer frequency.
+ The System timer IRQs are GPU#1 1 and 3
+ The ARM Timer (chapter 14) is driven from the
+  (variable) GPU frequency
+
+                                                     133
+Install IRQ (Uart)
+               Kernel.EnableIRQ( Platform.UartInstallIrq , TRUE );
+                           57
+               Kernel.InstallIrqHandler(Platform.UartEffectiveIrq ,
+               UartHandler0);
+
+                           19
+
+
+
+                     cf. BCM2835 ARM Peripherals document, Chapter 7,
+                     basic pending register (p. 110 + 113)
+
+
+
+                                                                        134
+IRQ Trap Handler
+PROCEDURE {INTERRUPT, PCOFFSET=4} IRQTrap;
+VAR i, j, spsr: SIZE; basicPending, pending1, pending2: SET32;
+BEGIN
+  SYSTEM.STPSR( 1, spsr );   (* store SPSR *)
+  (* read pending bits *)
+  ...
+  (* disable corresponding device interrupts *)
+  ...
+  (* cf BCM2835 Manual, Section 7.5 *)
+  (* process pending bits and call irq handler*)
+  ...
+  SYSTEM.LDPSR( 1, spsr ); (* SPSR := old *)
+END IRQTrap;
+
+                                                             135
+DataAbort handler
+(*page fault*)
+PROCEDURE {INTERRUPT, PCOFFSET=8} DataAbort;
+VAR lnk, fp: LONGINT;
+BEGIN
+  (* The location that trapped was lnk - 8 *)
+  lnk := SYSTEM.LNK - 8;
+  fp := SYSTEM.FP;
+  IF trapHandler # NIL THEN
+    trapHandler(Platform.DataAbort, lnk, fp)
+  ELSE
+  (* diagnostics output and halt *)
+  END
+END DataAbort;
+
+
+
+                                                136
+SWITrap handler
+PROCEDURE {INTERRUPT, PCOFFSET=0} SWITrap;
+(* software interrupt (e.g. failed ASSERT) *)
+  VAR lnk, fp: LONGINT;
+BEGIN
+  (* The location that trapped was lnk - 4 *)
+  lnk := SYSTEM.LNK - 4;
+  fp := SYSTEM.FP;
+  IF trapHandler # NIL THEN
+    trapHandler(Platform.SWI, lnk, fp) (* stack trace *)
+  END
+END SWITrap;
+
+
+
+                                                           137
+SWITrap handler                                                                   SWI Stack
+                                                                                       LR
+PROCEDURE {INTERRUPT, PCOFFSET=0} SWITrap;                                             FP
+(* software interrupt (e.g. failed ASSERT) *)                                         R11
+  VAR lnk, fp: LONGINT;                                                                ...
+BEGIN                                                                                 R1
+                                                                                      R0
+  (* The location that trapped was lnk - 4 *)                      FP
+  lnk := SYSTEM.LNK - 4;
+  fp := SYSTEM.FP;
+  IF trapHandler # NIL THEN
+    trapHandler(Platform.SWI, lnk, fp) (* stack trace *)
+  END
+END SWITrap;                        All registers are saved during entering the trap.
+                                               Get the original FP (reg12 – not banked) from
+                                               the local stack and traverse the stack.
+
+
+
+                                                                                         138
+1.4. TASK SCHEDULING
+
+
+                       139
+Scheduling Strategy
+ Task types
+      High priority synchronous tasks
+       (scheduled each 5 ms)
+      Low priority synchronous tasks
+       (scheduled each 20 ms)
+      Background tasks
+ Rules of preemption
+      High priority tasks preempt all others
+      Low priority tasks preempt background tasks
+      Background tasks don‘t preempt
+
+
+                                                     140
+Scheduling Example
+                   time % interval = 0
+Priority
+High                                                      Input
+
+
+Low                                                     Navigation
+
+
+BG                                                       Logger
+
+
+
+           0   5         10       15     20   25   30    Time [ms]
+
+       200 Hz Rate
+
+               50 Hz Rate
+                                                                     141
+A Stack for each Process?
+
+
+
+
+                            142
+One Stack for All?
+
+
+
+
+When, How ?
+                     143
+Run to completion!
+
+
+
+
+                     144
+Preemption
+
+
+
+High
+Low
+BG
+
+
+
+
+             145
+Stack Organisation
+                              Stack
+              BG               vars
+
+              PAF Schedule
+                               vars
+              Low priority
+              PAF Schedule
+                               vars
+              High priority
+
+
+
+
+                                        Where is the
+                                      process context ?
+
+
+                                                     146
+Tasks
+ Descriptors for asynchronous (background) tasks
+   Task*= POINTER TO TaskDesc;
+   TaskDesc* = RECORD                       PROCEDURE (me: Task)
+      next: Task;
+      proc: TaskCode;
+      name: ARRAY 32 OF CHAR;
+   END;
+
+
+
+
+ Descriptors for synchronous (periodic) tasks
+   PeriodicTaskDesc* = RECORD (TaskDesc)
+        interval: LONGINT;
+        subPriority: LONGINT;
+        nextTime: LONGINT;
+   END;
+
+
+                                                                   147
+Scheduler
+ Recursive interrupt procedure
+
+   Prolog (Interrupts masked)
+   Scheduling (Interrupts allowed)
+   Epilog(Interrupts masked)
+
+
+
+ Must be reentrant
+      Register values on stack
+      Private variables
+
+
+ Assume that Interval(low) is a multiple of Interval(high)
+
+                                                              148
+Context change, schematic
+
+                 SP
+
+                               Memory            SP
+                 PC
+                                                 PC
+
+                      Regs                Regs
+                      PSW*                PSW*
+
+        Before the interrupt            In the interrupt handler
+
+                                                        *Processor Status Word 149
+Process Context
+              SVC Stack   IRQ Stack   R12
+                 BG        Process     ...
+                           Context    R1
+              Scheduler
+                           Handler    R0
+                  Low
+                            SVC LR
+SVC Mode      Scheduler    Process           IRQ Mode
+   SP           High       Context              SP
+   LR                      Handler              LR
+                            SVC LR
+
+
+
+
+                                                    150
+Some tricks required ...
+Kernel.TimerIrqHandler                                            IRQ Stack
+VAR lr: INTEGER;                                                    Process
+BEGIN
+                                                                    Context
+   INC( timer, Platform.UNIT );                                     Handler
+   IF timerHandler # NIL THEN                                       SVC LR
+      SYSTEM.LDPSR( 0, SVCMode + IRQDisabled );   Switch to SVC
+      globalLR := SYSTEM.LNK();                   mode, no IRQs
+      SYSTEM.LDPSR( 0, IRQMode + IRQDisabled );
+      lr := globalLR;
+      SYSTEM.LDPSR( 0, Platform.SVCMode );
+      timerHandler;
+      SYSTEM.LDPSR( 0, IRQMode + IRQDisabled );
+      globalLR := lr;
+      SYSTEM.LDPSR( 0, SVCMode + IRQDisabled );
+      SYSTEM.SETLNK(globalLR);
+      SYSTEM.LDPSR( 0, IRQMode + IRQDisabled );
+END;
+
+                                                                              151
+Scheduler Code
+Assumptions:
+ linked list stores tasks sorted by period / priority
+ tasks run to completion within given period
+
+
+   periodic      5, 1     5, 2     5,9      20,0    20,3
+    tasks
+
+
+
+
+                                                           152
+Rate Monotonic Scheduling
+Minos.Scheduler
+currentTime := Kernel.GetTime();
+current := periodicTasks;
+WHILE current # NIL DO
+  IF currentTime MOD current.interval = 0 THEN
+     current.proc( current )
+  END;
+  current := current.next(PeriodicTask);
+END;
+
+
+                                                 153
+

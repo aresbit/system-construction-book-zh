@@ -1,0 +1,690 @@
+How to Cross-Develop, Build and Deploy a System
+
+1.2. CROSS DEVELOPMENT, PROGRAMMING
+LANGUAGE AND RUNTIME SUPPORT
+
+                                                  55
+  Cross Development Platform
+  used in the Exercises
+
+                            [Program Editor]
+Kernel                      Cross Compiler                      Developer
+            Oberon
+           Executable       Linker                              Software
+                            Dialog
+                        Send Commands
+               UART
+
+
+
+SD card                 Download Modules
+
+
+
+
+                          Boot from SD Card (VC / ARM on RPI)
+                                                                 Target
+                          Kernel
+             Modules                                             (Minos OS)
+  RAM         Kernel
+                          Command Interpreter
+                          Log                                                56
+Programming Language Oberon
+ Pascal family
+ Modular with separate compilation
+ Strongly typed
+      Static type checking at compile time
+      Runtime (dynamic) support for type guards / tests
+ Consequently high level
+      Minimal assembler code (we used some in the first exercises)
+      Specific low level functions in a Pseudo-Module called SYSTEM
+
+
+                                                                       57
+The art of simplicity
+ Most recent Compilers by Prof. N. Wirth
+      restricted subset of Oberon (Oberon07), designed for one-pass compiler
+
+                      part                size in lines of code
+                      scanner:                             300
+                      parser/driver:                     1000
+                      types/symbols:                       500
+                      generator                          1400
+                                                        --------
+                                                         ca 3k
+ Fox Compiler, used in the exercises (including all backends, supporting various add-
+  ons) ca. 50k lines of code
+ gcc / llvm : Millions of lines of code
+
+
+                                                                                         58
+Where are the programs?
+ There is no «program» in Oberon.
+ There are modules.
+  Modules can contain commands.
+  Commands can be called.
+ Modules can be statically linked to
+  form a kernel (or executable if embedded in other OS)
+ Modules can be dynamically linked (=loaded)
+
+
+
+
+                                                          59
+Example of a Module
+MODULE SPI; (* Raspberry Pi 2 SPI Interface – Bitbanging *)
+IMPORT Platform, Kernel;
+
+CONST HalfClock = 100; (* microseconds -- very conservative*)
+                                                                                                 Platform
+PROCEDURE SetGPIOs;
+BEGIN
+   Platform.ClearAndSetBits(Platform.GPFSEL0, {21..29},{21,24});
+   Platform.ClearAndSetBits(Platform.GPFSEL1, {0..5},{0,3});
+END SetGPIOs;                                                                                 imports       Kernel
+                                                                   * = exported procedure:
+PROCEDURE Write* (CONST a: ARRAY OF CHAR);
+VAR i: SIZE;
+                                                                   can be used by importing
+BEGIN                                                                      modules
+    Kernel.MicroWait(HalfClock);
+    Platform.WriteBits(Platform.GPCLR0, SELECT); (* signal select *)
+    Kernel.MicroWait(HalfClock);                                                                    SPI
+    FOR i := 0 TO LEN(a)-1 DO
+       WriteByte(a[i]);   (* write data, toggling the clock *)
+    END;
+    Kernel.MicroWait(HalfClock);
+    Platform.WriteBits(Platform.GPSET0, SELECT); (* signal deselect *)
+END Write;
+...
+
+BEGIN                                    module body: executed
+   SetGPIOs;
+END SPI;
+                                         first -- and only once --
+                                         when module is loaded
+                                                                                                                 60
+Example of a Module
+MODULE Timer;
+
+IMPORT Kernel, Out := Log;
+                                                                  global symbols (variables)
+VAR global: INTEGER; factor: REAL;                                in module context
+   PROCEDURE Start*(VAR ticks: INTEGER);
+   BEGIN time := Kernel.GetTicks();
+   END Start;
+
+   PROCEDURE Step*(VAR ticks: INTEGER): REAL;
+   VAR previous: INTEGER;
+   BEGIN previous := ticks; ticks := Kernel.GetTicks(); RETURN (ticks-previous)*factor
+   END Step;
+
+   PROCEDURE Tick*; BEGIN Start(global); END Tick;                exported procedure without parameters:
+                                                                  can be used as command
+   PROCEDURE Tock*;
+   BEGIN Out.String(“elapsed seconds: “); Out.Real(Step(global),20); Out.Ln;
+   END Tock;
+
+   PROCEDURE Calibrate; BEGIN … END Calibrate;
+
+BEGIN Calibrate();
+END Timer.
+                                                                                                     61
+Commands and Module Loading
+ Modules are loaded on demand
+ Statically linked modules are loaded at system-startup
+ Exported parameter-less Procedures can act as commands
+ A modification of a compiled module becomes effective only after re-loading the module
+ A module M can be unloaded only if no currently loaded module imports M and if M is not
+  statically linked to the Kernel
+
+                                                                      yes
+                Activation of M.P               M loaded?                   Execute M.P
+
+
+                                                      no
+
+                                    Load M, load and initialize all
+                                    imported modules
+                                    Execute M.Body
+
+                                                                                            62
+Oberon Language
+Program units
+   MODULE, PROCEDURE (Value, VAR and CONST parameters)
+Data types
+   INTEGER, SIZE, ADDRESS, SIGNED8|16|32|64, UNSIGNED8|16|32|64,
+   REAL, FLOAT32, FLOAT64,
+   SET, SET8|16|32|64,
+   BOOLEAN, CHAR,
+Structured types
+   ARRAY, RECORD, OBJECT, POINTER TO ARRAY, POINTER TO RECORD
+Statements
+   ProcedureCall, Assignment, IF, WHILE, REPEAT, LOOP/EXIT, FOR, CASE, WITH,
+   AWAIT, RETURN, BEGIN ... END, CODE, IGNORE
+
+
+                                                                               63
+Control Structures
+IF                                           CASE
+         IF a = 0 THEN
+                  (* statement sequence *)          CASE c OF
+         END
+                                                    'a'..'z': …
+WHILE                                               | '0'..'9': …
+         WHILE x<n DO
+                (* statement sequence *)            ELSE
+         END                                        END;
+REPEAT
+         REPEAT
+                (* statement sequence *)     WITH
+         UNTIL x=n;
+                                                    WITH obj:BinaryExpression DO
+FOR
+         FOR i := 0 TO 100 DO                              …
+                (* statement seq *)                 | UnaryExpression DO
+         END;
+                                                           …
+                                                    ELSE
+                                                    END;
+
+                                                                                   64
+Fundamental Types
+BOOLEAN
+          b := TRUE; IF b THEN END;
+CHAR
+          c := ‘a’; c := 0AX;
+SIGNED8  UNSIGNED8  SIGNED16  UNSIGNED16  SIGNED32  UNSIGNED32  SIGNED64  UNSIGNED64
+          i := SIGNED8(s); l := 10; h := 01CH; h := 0x1a;
+FLOAT32  FLOAT64
+       r := 1.0; r := 10E0;
+SET8  SET16  SET32  SET64
+       s := {1,2,3}; s := s + {5};
+       s := s – {5}; s := s * {1..6};
+       INCL(s, 5); EXCL(s, 8);
+       s := SHL(s,2); s := ROL(s,2); s := SHR(s,3);
+ADDRESS, SIZE, INTEGER, REAL
+
+
+                                                                                              65
+Builtin Functions
+Increment and decrement                   Conversion
+INC(x); DEC(x);                           SETx(i); SIGNEDx(i); ORD(ch); CHR(i);
+INC(x,n); DEC(x,n);                       ENTIER(r);
+
+Sets                                      Arrays
+INCL(set, element);                       LEN(x); LEN(x,y); DIM(t);
+EXCL(set, element);
+                                          Misc
+Assert and Halt                           ABS(x); MAX(type); MIN(type); ODD(i);
+ASSERT(b<0); HALT(100);                   CAP(c);
+
+Allocation                                Addresses and Sizes
+NEW(x, …); x := NEW(T,...);               ADDRESS OF x; ADDRESSOF(x);
+                                          SIZE OF t; SIZEOF(t);
+Shifts
+ASH(x,y); LSH(x,y); ROT(x,y);
+SHL(x,y); SHR(x,y); ROL(x,y); ROR(x,y);
+
+
+
+                                                                                  66
+Pseudo Module SYSTEM
+Direct Memory Access Functions
+    SYSTEM.PUT (a, x), SYSTEM.GET (a, x),
+    SYSTEM.PUT8|16|32|64(a, x); x := SYSTEM.GET8|16|32|64(a);
+    SYSTEM.MOVE(src, dest, length);
+
+Data Type
+    SYSTEM.BYTE
+
+Type Cast (≠Conversion)
+    b := SYSTEM.VAL(a, t);
+
+Register Access
+    sp := SYSTEM.GetStackPointer(); SYSTEM.SetStackPointer(sp);
+    sp := SYSTEM.GetFramePointer(); SYSTEM.SetFramePointer(sp);
+
+ARM specific
+    SYSTEM.LNK(), SYSTEM.SETLR(x)
+    SYSTEM.LDPSR(b,x), SYSTEM.STPSR(b,x)
+
+
+
+
+                                                                  67
+Example: Low-level access without Assembly
+IMPORT SYSTEM;
+
+
+PROCEDURE LetThereBeLight;
+CONST GPSET0 = 03F20001CH;
+                               SYSTEM.PUT: write to address
+BEGIN
+   SYSTEM.PUT(GPSET0, {21});
+END LetThereBeLight;
+
+
+
+
+                                                              68
+Interrupt Procedures
+
+
+PROCEDURE Handler {INTERRUPT, PCOFFSET=k};
+
+BEGIN (* k is the offset to the next instruction
+
+       cf. table of exceptions *)
+
+END Handler;                                       special calling
+                                                    convention
+
+
+
+
+                                                                     69
+Special System's Programming Flags and Features
+PROCEDURE {PLAIN}
+  Procedure without procedure activation frame
+PROCEDURE {OPENING}
+  Procedure that is linked to the beginning of a kernel
+PROCEDURE {CLOSING}
+  Procedure that is linked after call to all module bodies
+CODE … END
+  special statement block that can contain inline assembler code
+
+
+
+                                                                   70
+Special System's Programming Flags and Features
+POINTER {UNSAFE} TO ...
+   Unsafe pointer that is assignment compatible with type ADDRESS.
+   C-like behavior. Not GCed. Not safe!
+symbol {ALIGNED(32)}
+   alignment of a symbol (e.g. variable)
+symbol {OFFSET(0x8000)}
+   providing an offset (e.g. in a record)
+symbol { UNTRACED }
+   symbol that is invisible to a Garbage Collector
+a EXTERN adr : INTEGER;
+   pin variable to address or symbol
+PROCEDURE EXTERN name P(INTEGER x);
+   pin procedure to extern name (linker hint)
+
+                                                                     71
+System Programming with Oberon                                 PROCEDURE EnableIRQs*;
+                                                               VAR cpsr: SET;
+Bits                                                           BEGIN SYSTEM.STPSR( 0, cpsr );
+                                                                     cpsr := cpsr - {7};
+                                                                     SYSTEM.LDPSR( 0, cpsr );
+Use built-in type SET for bitsets …                            END EnableIRQs;
+
+   VAR s: SET;
+   INCL(s, 3);         -- include bit 3 in s
+   EXCL(s, 4);         -- exclude bit 4 from s
+   s := {0,2,5}; -- s consisting of bits 0, 2 and 5 (int value 37)
+   s := s + {1,3,5}; -- include bits 1,3,5 in s
+   s := s – {1,2,3}; -- exclude bits 1,2,3 from s
+   s := SHL(s,3); -- shift bits
+
+
+
+
+                                                                                                72
+System Programming with Oberon                                 PROCEDURE EnableIRQs*;
+                                                               VAR cpsr: SET;
+Bits                                                           BEGIN SYSTEM.STPSR( 0, cpsr );
+                                                                     cpsr := cpsr - {7};
+                                                                     SYSTEM.LDPSR( 0, cpsr );
+and / or arithmetic operations and ODD                         END EnableIRQs;
+
+   VAR i: LONGINT;
+   ...
+   i := i DIV 10H;                shift to right by 4
+   i := i MOD 10H;                and with 0FH
+   IF ODD(i) THEN                 test if bit 0 is set
+   i DIV 10000H MOD 100H;         extract bits 20..27 from i
+   SHL(i,3);                      shift bits (left)
+   SHR(i,1);                      shift bits (right)
+
+
+
+                                                                                                73
+Example: Inline-Assembly within Modules
+MODULE MinimalLED;
+IMPORT SYSTEM; (* required for writing assembler code   *)
+
+PROCEDURE {OPENING} Entry;
+CODE
+     ldr r0, [gpio]               ; load base address of gpio
+     mov r1, #8              ; write 3rd bit ...
+     str r1, [r0,#8]         ; ... to register at 3f200000 + 8
+     mov r1, #0x200000            ; write 21st bit ...
+     str r1, [r0, #0x1c]          ; ... to register at 3f200000 + 0x1c
+     b end                   ; jump over data
+     gpio: d32 0x3f200000    ; data
+     end:
+END Entry;
+
+PROCEDURE {CLOSING} Exit;
+CODE
+     end:
+     b end
+END Exit;
+END MinimalLED.
+
+
+
+
+                                                                         74
+Example: Unsafe Pointers
+MODULE TestLED;
+IMPORT SYSTEM;
+
+CONST GPIO = 03F200000H;
+VAR
+   gpio: POINTER {UNSAFE} TO RECORD
+      GPFSEL: ARRAY 6 OF SET;
+      res0: ADDRESS;
+      GPFSET: ARRAY 2 OF SET;
+      ...
+   END;
+
+  PROCEDURE SwitchOnLED;
+  BEGIN
+     gpio.GPFSEL[2] := {3};
+     gpio.GPFSET[0] := {21};
+  END SwichOnLED;
+
+BEGIN
+   gpio := GPIO;
+   SwitchOnLED;
+END TestLED.
+
+
+
+                                      75
+Compilation Schema
+                               Symbol File
+                               (Interface)
+
+              A.smb
+  A.mod
+
+               A.arm                             IMPORT A
+                   110110011
+
+Module                          Object File
+                               (Code&Data)                            B.smb
+           A's Fingerprint
+                                              B.mod
+                                                                      A: 110110011
+
+
+
+                                                                      B.arm
+                                                                            110111001
+
+
+
+
+                                                        B's Fingerprint
+                                                                                 76
+Linking Schema
+
+                                Object File
+                               (Code&Data)
+
+
+
+                                                                   A's Fingerprint
+               A.arm                                                at the time of
+                   110110011
+                                                                   B's compilation
+
+                                              IMPORT A
+           A's Fingerprint
+
+                                                                       A: 110110011
+
+
+
+                                                                       B.arm
+                                                                             110111001
+
+
+
+
+                                                         B's Fingerprint
+                                                                                  77
+Linking Process
+   MODULE A;
+                                      ....
+     IMPORT B, C, ...;                00008010:   B #134504
+   BEGIN S (* initialize *)           ....
+
+   END A.                             00028D80:
+                                      00028D84:
+                                                  BL #-134508
+                                                  BL #-133008
+                                      00028D88:   BL #-124984
+                                      00028D8C:   BL #-117280
+                                      00028D90:   BL #-113584
+                                      00028D94:   BL #-106772
+ Link A =                            00028D98:   BL #-98592
+                                      00028D9C:   BL #-98452
+   Link B; Link C; ...                00028DA0:
+                                      00028DA4:
+                                                  BL #-90572
+                                                  BL #-85468
+   Fixup external call chains in A;   00028DA8:
+                                      00028DAC:
+                                                  BL #-38196
+                                                  BL #-35944
+   Execute S                          00028DB0:
+                                      00028DB4:
+                                                  BL #-32456
+                                                  BL #-28068
+                                      00028DB8:   BL #-25104
+                                      00028DBC:   BL #-22948
+                                      00028DC0:   BL #-17648
+                                      00028DC4:   B #-8
+
+                                                                78
+Binary Object File Format
+                                              Name
+                               Header          Key
+       Name Key Fixuproot
+                                             Selffixup
+       Name Key Fixuproot      Imports
+                                          Name       Offset
+                …
+                              Commands    Name       Offset
+
+                                Entries          …
+
+                               Datasize
+       Entry points for
+                                          Command
+       exported               Codesize    Procedures
+       procedures and
+       variables
+                              Data/Code
+
+
+
+  Compiler.Compile –p=Minos                                   79
+Fixups
+                3 nil           External Call   first   4
+                                                first   3   C
+                                                first   2   B   Import Table A
+External Call                   1 nil           first   1
+                  4 nxt                         first   0
+
+                                                        5
+                        0 nxt
+                                                        4
+                                                        3
+                   Code A                                       Entry Table B
+                                                        2
+                                                        1
+                                                        0
+
+
+
+
+                   Code B
+                                                                                 80
+Fixup Chains (Module Modules)
+WHILE (fixloc # 0) DO
+       SYSTEM.GET(pbase + fixloc*4, instr);
+       next := instr MOD 10000H;
+       pno := instr DIV 10000H MOD 100H;
+       op := instr DIV 100000H MOD 100H;
+       ... (* fixup *)
+       fixloc := next;
+END;
+
+
+    1110111           .................(next fixup offset)
+   31                                                        0
+
+    1110111           .................(next fixup offset)
+        (e.g. opBL)
+
+                                                                 81
+Bootfile
+ Linked module hierarchy of OS kernel
+ Predefined loading address and entry point (0x8000 for RPI2)
+ Bootlinking command in host system
+
+
+                 Image Header:
+                                         Startaddress   Image File Name
+                 minimal setup
+
+
+MinosLinker.Link minimalinit.img 108000H kernel.img
+             OFSRamVolumes SerialLog Minos ~
+
+
+                             Object File Names
+                            (compiled modules)
+
+
+                                                                          82
+Type Declarations
+TYPE
+                                    Pointer (to Record)
+Device *= POINTER TO DeviceDesc;    Reference Type
+DeviceDesc* = RECORD                Record
+  id*: INTEGER;                     Value Type
+  Open*: PROCEDURE (dev: Device);
+  Close*: PROCEDURE(dev: Device);   Record Fields
+  next*: Device;
+END;
+
+
+
+
+                                                          83
+Type Declarations
+TYPE
+                                                                    Procedure Type
+TrapHandler* = PROCEDURE(type,adr,fp: INTEGER;VAR res: INTEGER );   with Signature
+
+
+NumberType*= REAL;                                                  Type Alias
+
+DeviceName* = ARRAY DeviceNameLength OF CHAR;
+                                                                    Array Type
+Data*= POINTER TO ARRAY OF CHAR;
+
+                                                                    Dynamic Array
+                                                                    Type
+
+
+
+
+                                                                                 84
+Inheritance (Example)
+Task* = POINTER TO TaskDesc;                                 task     task  task         task    task
+TaskDesc* = RECORD
+   proc: PROCEDURE (me: Task); (* This procedure is executed in the task *)
+   next: Task;               (* The next task in the list of tasks *)
+END;
+
+PeriodicTask* = POINTER TO PeriodicTaskDesc;
+PeriodicTaskDesc* = RECORD (TaskDesc)
+   priority: LONGINT;            (* The priority determines the execution order *)
+   interval: LONGINT;            (* The task is executed every "interval" msecs *)
+END;
+                                                                                     type test
+IF task IS PeriodicTask THEN ... END;
+IF task(PeriodicTask).priority = 1 THEN ... END;
+                                                                                   type guard
+WITH task: PeriodicTask DO
+   ...
+ELSE ... END;
+                                                                              type test + guard
+
+                                                                                                   85
+Runtime Support: Inheritance Scenario
+TYPE
+  T = POINTER TO RECORD (* base type *)
+     ... (* base fields *)
+  END;
+  T1 = POINTER TO RECORD (T) (* extended type *)         T
+     ... (* additional fields *)
+  END;                                             T1        T2
+  T2 = POINTER TO RECORD (T)
+     ...
+  END;                                             T11
+  T11 = POINTER TO RECORD (T1)
+     ...
+  END;
+
+                                                                  86
+Runtime Support: Type Descriptors
+Basic type descriptor
+   TDesc* = ARRAY 3 OF LONGINT;
+   (* ext[i] = pointer to TDesc
+       of base type at level i + 1 *)
+
+Type tag
+                                         In module
+                                         data area
+                                fields
+           Instance of T
+                            0                  Type descriptor for T
+                           -4    tag
+
+                                                                  87
+Runtime Support: Type Test Code
+Source code                                                               T
+                                                                              nil
+VAR t: T; t11: T11; (* static types *)
+                                                                              nil
+BEGIN                                                                         T
+   NEW(t11); t := t11;                    also possible:
+   IF t = NIL THEN ... END; (* false *)
+                                          WITH t: T11 DO ...   T1                   T2
+   IF t IS T11 THEN ... END; (* true *)   | T2 DO ...
+   IF t IS T1 THEN ... END; (* true *)    | T1 DO ...               nil                  nil
+   IF t IS T2 THEN ... END; (* false *)   ELSE ...
+                                          END;                      T1                   T2
+                                                                    T                    T
+Compiled code (pseudocode)
+   CMP t, 0
+   CMP t.tag.ext[2], adr(typedesc T11)
+                                                               T11
+   CMP t.tag.ext[1], adr(typedesc T1)
+                                                                 T11
+   CMP t.tag.ext[1], adr(typedesc T2)                            T1
+                                                                  T
+
+
+
+                                                                                               88
+

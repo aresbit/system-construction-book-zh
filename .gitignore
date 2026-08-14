@@ -1,5 +1,4 @@
-# 素材与下载物不进仓库（书本身自包含）
-material/
+# 素材经 Git LFS 推送（见 .gitattributes）；此处只忽略无关缓存
 
 # 虚拟环境 / 缓存
 .venv/

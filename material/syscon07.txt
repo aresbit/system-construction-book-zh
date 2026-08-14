@@ -1,0 +1,613 @@
+Whatever can go wrong
+will go wrong.
+               attributed to Edward A. Murphy
+
+Murphy was an optimist.
+               authors of lock-free programs
+
+
+
+
+3. LOCK FREE KERNEL
+
+
+                                                252
+Literature
+Maurice Herlihy and Nir Shavit. The Art of Multiprocessor Programming. Morgan
+Kaufmann Publishers Inc., San Francisco, CA, USA, 2008.
+Florian Negele. Combining Lock-Free Programming with Cooperative Multitasking for a
+Portable Multiprocessor Runtime System. ETH-Zürich, 2014.
+http://dx.doi.org/10.3929/ethz-a-010335528
+A substantial part of the following material is based on Florian Negele's Thesis.
+
+
+Florian Negele, Felix Friedrich, Suwon Oh and Bernhard Egger, On the Design and
+Implementation of an Efficient Lock-Free Scheduler, 19th Workshop on Job Scheduling
+Strategies for Parallel Processing (JSSPP) 2015.
+
+
+
+                                                                                    253
+Problems with Locks
+
+
+
+
+Deadlock                         Livelock                         Starvation
+
+
+
+
+Parallelism? Progress Guarantees? Reentrancy? Granularity? Fault Tolerance?
+Politelock
+
+
+
+
+             255
+Lock-Free
+
+
+
+
+            256
+Definitions
+Lock-freedom: at least one algorithm makes progress even if other
+algorithms run concurrently, fail or get suspended.
+Implies system-wide progress but not freedom from starvation.
+
+                                     implies
+
+
+Wait-freedom: each algorithm eventually makes progress.
+Implies freedom from starvation.
+
+
+
+
+                                                                    257
+ Progress Conditions
+
+                    Blocking       Non-Blocking
+
+Someone make
+                 Deadlock-free      Lock-free
+progress
+Everyone makes
+                 Starvation-free    Wait-free
+progress
+
+                                                  258
+Goals
+
+
+Lock Freedom             Portability
+
+ Progress Guarantees     Hardware Independence
+ Reentrant Algorithms    Simplicity, Maintenance
+Guiding principles
+1.   Keep things simple
+2.   Exclusively employ non-blocking algorithms in the system
+
+
+ Use implicit cooperative multitasking
+ no virtual memory
+ limits in optimization
+Where are the Locks in the Kernel?
+Scheduling Queues / Heaps    object header
+
+                                 P         P
+                                PP
+
+
+
+
+                             ready queues array
+
+                              NIL     PP        P    PP   NIL   NIL
+                                     PP        PP   PP
+
+
+
+
+Memory Management
+
+
+
+                                                                      261
+CAS (again)
+ Compare old with data            int CAS (memref a, int old, int new)
+  at memory location                        previous = mem[a];
+                                            if (old == previous)
+
+
+
+
+                                   atomic
+ If and only if data at memory                Mem[a] = new;
+  equals old overwrite data with
+  new                                       return previous;
+
+
+ Return previous memory value
+                                   CAS is implemented wait-free(!)
+                                   by hardware.
+                                                                     262
+Memory Model for Lockfree Active Oberon
+Only two rules
+1. Data shared between two or more activities at the same time has to
+   be protected using exclusive blocks unless the data is read or modified
+   using the compare-and-swap operation
+2. Changes to shared data visible to other activities after leaving an
+   exclusive block or executing a compare-and-swap operation.
+
+   Implementations are free to reorder all other memory accesses as long
+   as their effect equals a sequential execution within a single activity.
+
+
+                                                                         263
+Inbuilt CAS
+ CAS instruction as statement of the language
+  PROCEDURE CAS(VAR variable, old, new: BaseType): BaseType
+      Operation executed atomically, result visible instantaneously to other processes
+      CAS(variable, x, x) constitutes an atomic read
+ Compiler required to implement CAS as a synchronisation barrier
+      Portability, even for non-blocking algorithms
+      Consistent view on shared data, even for systems that represent words using
+       bytes
+
+
+
+
+                                                                                      264
+Simple Example: Non-blocking counter
+PROCEDURE Increment(VAR counter: SIZE): SIZE;
+VAR previous, value: SIZE;
+BEGIN
+   REPEAT
+      previous := CAS(counter,0,0);
+      value := CAS(counter, previous, previous + 1);
+   UNTIL value = previous;
+   return previous;
+END Increment;
+
+
+
+
+                                                       265
+Lock-Free Programming
+Performance of CAS                   Successful
+ on the H/W level, CAS triggers a   CAS
+                                     Operations
+  memory barrier                                6
+                                     [106]
+ performance suffers with                     5
+  increasing number of contenders
+                                               4
+  to the same variable
+                                               3
+
+                                               2
+
+                                               1
+
+
+                                                    4   8   12   16   20   24    28 32
+                                                                                #Processors
+CAS with backoff
+Successful                                             constant backoff with
+CAS Operations                                        106 iterations
+[106]        6
+                                                      105 iterations
+            5                                         104 iterations
+
+            4                                         103 iterations
+
+            3
+                                                                 LOOP
+            2                                                        value := CAS (counter, 0, 0);
+                                                                     IF CAS (counter, v, v+1) = v THEN
+                                                                         EXIT
+            1                                                        END;
+                                                                     CPU.Backoff;
+                                                                 END;
+                 4   8   12   16   20   24    28 32
+                                             #Processors
+                                                                                                267
+Stack
+Node = POINTER TO RECORD
+  item: Object;                                   item
+                                            top
+  next: Node;                                     next
+
+END;
+                                                  item
+                                                  next
+
+Stack = OBJECT
+                                                  item
+VAR top: Node;                                    next
+  PROCEDURE Pop(VAR head: Node): BOOLEAN;
+  PROCEDURE Push(head: Node);                     NIL
+
+END;
+
+                                                    268
+Stack -- Blocking
+PROCEDURE Push(node: Node): BOOLEAN;
+BEGIN{EXCLUSIVE}
+   node.next := top;                            item
+   top := node;                           top
+                                                next
+END Push;
+
+PROCEDURE Pop(VAR head: Node): BOOLEAN;         item
+VAR next: Node;                                 next
+BEGIN{EXCLUSIVE}
+   head := top;
+   IF head = NIL THEN                           item
+      RETURN FALSE                              next
+   ELSE
+      top := head.next;
+                                                NIL
+      RETURN TRUE;
+   END;
+END Pop;
+
+
+                                                  269
+Stack -- Lockfree
+PROCEDURE Pop(VAR head: Node): BOOLEAN;
+VAR next: Node;                             head
+BEGIN
+   LOOP                                     top    A
+      head := CAS(top, NIL, NIL);
+      IF head = NIL THEN
+         RETURN FALSE                       next
+      END;                                         B
+      next := head.next;
+      IF CAS(top, head, next) = head THEN
+         RETURN TRUE                               C
+      END;
+      CPU.Backoff
+   END;                                            NIL
+END Pop;
+
+
+                                                    270
+Stack -- Lockfree
+PROCEDURE Push(new: Node);
+BEGIN                                      new
+   LOOP
+      head := CAS(top, NIL, NIL);
+      new.next := head;                    top    A
+      IF CAS(top, head, new) = head THEN
+         EXIT                              head
+      END;
+                                                  B
+      CPU.Backoff;
+   END;
+END Push;
+                                                  C
+
+                                                  NIL
+
+
+
+                                                   271
+Node Reuse
+Assume we do not want to allocate a new node for each Push and
+maintain a Node-pool instead. Does this work?
+
+
+
+NO ! WHY NOT?
+
+
+
+
+                                                                 272
+ABA Problem
+Thread X                   Thread Y                Thread Z          Thread Z'      Thread X
+in the middle              pops A                  pushes B          pushes A       completes pop
+of pop: after read
+but before CAS                                                Pool
+
+head
+                                      Pool                               A                A
+                                                                                 head
+
+
+top           A      top      A              top      B       top        B       top      B
+
+next                                                                             next
+
+
+
+              NIL            NIL                     NIL                NIL               NIL
+
+
+
+
+       time
+The ABA-Problem
+"The ABA problem ... occurs when one activity fails to recognise that a
+single memory location was modified temporarily by another activity and
+therefore erroneously assumes that the overal state has not been
+changed."
+
+
+   X observes        meanwhile V        .. and back to A   X observes A again
+   Variable V as A   changes to B ...                      and assumes the
+                                                           state is unchanged
+
+            A                B                  A                  A
+
+
+     time
+                                                                                274
+How to solve the ABA problem?
+•   DCAS (double compare and swap)
+            not available on most platforms
+•   Hardware transactional memory
+            not available on most platforms
+            memory restrictions
+•   Garbage Collection
+            relies on the existence of a GC
+            impossible to use in the inner of a runtime kernel
+            can you implement a lock-free garbage collector relying on garbage collection?
+•   Pointer Tagging
+            does not cure the problem, rather delay it
+            can be practical
+•   Hazard Pointers
+
+                                                                                              275
+Pointer Tagging
+ABA problem usually occurs with CAS on pointers
+Aligned addresses (values of pointers) make some bits available for pointer
+tagging.
+
+Example: pointer aligned modulo 32  5 bits available for tagging
+
+          MSB            ...          X   X   X   X   X   X   X   X   0   0   0   0   0
+
+Each time a pointer is stored in a data structure, the tag is increased by one.
+Access to a data structure via address x – x mod 32
+This makes the ABA problem very much less probable because now 32 versions
+of each pointer exist.
+
+                                                                                          276
+Hazard Pointers
+The ABA problem stems from reuse of a pointer P that has been read by
+some thread X but not yet written with CAS by the same thread.
+Modification takes place meanwhile by some other thread Y.
+Idea to solve:
+• Before X reads P, it marks it hazarduous by entering it in a thread-
+  dedicated slot of the n (n= number threads) slots of an array associated
+  with the data structure (e.g. the stack)
+• When finished (after the CAS), process X removes P from the array
+• Before a process Y tries to reuse P, it checks all entries of the hazard
+  array
+                                                                             277
+Unbounded Queue (FIFO)
+
+
+       item    item   item   item   item   item
+
+
+       first                               last
+
+
+
+
+                                                  278
+  Enqueue
+
+                                                                         ①
+case last != NIL       item           item   item   item   item   item       new
+
+                                                                         ②
+                       first                                      last
+
+
+
+case last = NIL        new
+
+                   ①           ②
+                   first       last
+
+
+
+
+                                                                              279
+ Dequeue
+
+last != first       item          item   item   item   item   item
+
+
+                    first      ①                              last
+
+
+
+last == first           item
+                ①            ②
+                first      last
+
+
+
+
+                                                                     280
+   Naive Approach
+   Enqueue (q, new)                              Dequeue (q)
+      REPEAT last := CAS(q.last, NIL, NIL);         REPEAT
+   e1 UNTIL CAS(q.last, last, new) = last;             first := CAS(q.first, null, null);
+      IF last # NIL THEN                            d1 IF first = NIL THEN RETURN NIL END;
+       e2 CAS(last.next, NIL, new);                    next := first.next;
+      ELSE                                       d2 UNTIL CAS(q.first, first, next) = first;
+       e3 CAS(q.first, NIL, new);                   IF next = NIL THEN
+      END                                           d3 CAS(q.last, first, NIL);
+                                                    END
+
+        A            B          A                 A              B           A
+
+
+first       last    first    last             first last       first        last
+  e1 + e3             e1 + e2                  d2 + d3                 d2                281
+                                                                                 Dequeue (q)
+ Scenario                            Enqueue (q, new)
+                                         REPEAT last := CAS(q.last, NIL, NIL);
+                                      e1 UNTIL CAS(q.last, last, new) = last;
+                                                                                     REPEAT
+                                                                                          first := CAS(q.first, null, null);
+                                         IF last # NIL THEN                           d1 IF first = NIL THEN RETURN NIL END;
+                                      e2                                                  next := first.next;
+                                                  CAS(last.next, NIL, new);
+                                         ELSE                                     d2 UNTIL CAS(q.first, first, next) = first;
+Process P enqueues A                  e3
+                                         END
+                                                  CAS(q.first, NIL, new);            IF next = NIL THEN
+                                                                                      d3 CAS(q.last, first, NIL);
+
+Process Q dequeues                                                                   END
+
+
+
+
+                                 A                                    A                             A
+                                                                                                                       
+     first     last   first     last                   first        last               first      last
+
+     initial            P: e1                             Q: d1                          P: e3
+
+
+
+                                                                                                                       282
+                                                                               Dequeue (q)
+ Scenario                          Enqueue (q, new)
+                                       REPEAT last := CAS(q.last, NIL, NIL);
+                                    e1 UNTIL CAS(q.last, last, new) = last;
+                                                                                   REPEAT
+                                                                                        first := CAS(q.first, null, null);
+                                       IF last # NIL THEN                           d1 IF first = NIL THEN RETURN NIL END;
+                                    e2                                                  next := first.next;
+                                                CAS(last.next, NIL, new);
+                                       ELSE                                     d2 UNTIL CAS(q.first, first, next) = first;
+Process P enqueues A                e3
+                                       END
+                                                CAS(q.first, NIL, new);            IF next = NIL THEN
+                                                                                    d3 CAS(q.last, first, NIL);
+
+Process Q dequeues                                                                 END
+
+
+
+
+             B           B         A                   B               A               B             A               
+     first       last   first     last               first           last            first          last
+
+     initial              P: e1                         Q: d2                          P: e2
+
+
+
+                                                                                                                     283
+Analysis
+ The problem is that enqueue and dequeue do under some
+  circumstances have to update several pointers at once [first, last, next]
+ The transient inconsistency can lead to permanent data structure
+  corruption
+ Solutions to this particular problem are not easy to find if no double
+  compare and swap (or similar) is available
+ Need another approach: Decouple enqueue and dequeue with a
+  sentinel. A consequence is that the queue cannot be in-place.
+
+
+
+                                                                           284
+ Queues with Sentinel
+
+
+                          1          2    3
+sentinel
+                              item              Queue empty:      first = last
+                                                Queue nonempty:   first # last
+            S             A          B    C
+                   next                         Invariants:       first # NIL
+                                                                  last # NIL
+           first                         last
+
+
+
+
+                                                                             285
+ Node Reuse
+
+
+simple idea:             2
+
+link from node to item
+and from item to node
+                         B
+
+
+
+
+                             286
+ Enqueue and Dequeue with Sentinel
+
+
+               1     2     3               1          2
+
+
+
+ S             A     B     C    S          A          B
+        next
+
+
+
+first               last       first                 last
+
+Item enqueued together         A becomes the new sentinel.
+with associated node.          S associated with free item.
+                                                              287
+Enqueue                                                                             2      3
+
+
+PROCEDURE Enqueue- (item: Item; VAR queue: Queue);                                B         C
+VAR node, last, next: Node;
+BEGIN
+   node := Allocate();                                                           last
+   node.item := Item:                      Set last node's next pointer
+   LOOP
+      last := CAS (queue.last, NIL, NIL);                   If setting last pointer failed, then
+      next := CAS (last.next, NIL, node);                   help other processes to update
+      IF next = NIL THEN EXIT END;                          last node  Progress guarantee
+      IF CAS (queue.last, last, next) # last THEN CPU.Backoff END;
+   END;
+   ASSERT (CAS (queue.last, last, node) # NIL);
+END Enqueue;                                                  Set last node, can fail but
+                                                              then others have already
+                                                              helped
+
+
+                                                                                               288
+Dequeue                                                                        1          2
+
+PROCEDURE Dequeue- (VAR item: Item; VAR queue: Queue): BOOLEAN; S               A         B
+VAR first, next, last: Node;
+BEGIN
+   LOOP                                                               first           last
+      first := CAS (queue.first, NIL, NIL);
+      next := CAS (first.next, NIL, NIL);           Remove potential
+      IF next = NIL THEN RETURN FALSE END;          inconsistency, help other
+      last := CAS (queue.last, first, next);        processes to set last pointer
+      item := next.item;
+      IF CAS (queue.first, first, next) = first THEN EXIT END;
+      CPU.Backoff;
+   END;                                             set first pointer
+   item.node := first;
+   RETURN TRUE;
+END Dequeue;                                        associate node with first
+
+
+                                                                                    289
+

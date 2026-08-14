@@ -1,0 +1,1179 @@
+Active Cells:
+A Programming Model for Configurable Multicore Systems
+
+CASE STUDY 4: CUSTOM DESIGNED MULTI-
+PROCESSOR SYSTEM
+
+                                                         319
+Vision
+ General Purpose Shared Memory Computer      Application Specific Multicore Network On Chip
+
+        core                    core            core             core           core
+               P                       P               P                P              P
+
+
+
+
+        cache                   cache
+                                                core             engine         core
+                                                       P                               P
+                        bus
+                   memory
+
+                                                core             core           engine
+                                                       P                P
+
+       NIL    PP    P      PP   NIL    NIL
+             PP    PP     PP
+
+
+
+                                                                                           320
+Motivation: Multicore Systems Challenges
+ Cache Coherence
+ Shared Memory Communication Bottleneck
+ Thread Synchronization Overhead
+
+
+Hard to predict performance of a program
+Difficult to scale the design to massive multi-core architecture
+
+
+
+
+                                                                321
+Operating System Challenges
+ Processor Time Sharing
+     Interrupts
+     Context Switches
+     Thread Synchronisation
+ Memory Sharing
+     Inter-process: Paging
+     Intra-process, Inter-Thread: Monitors
+
+
+
+
+                                              322
+Focus: Streaming Applications
+
+
+
+
+                                  Stream-Parallelism: Pipelining
+
+
+
+    Task
+ Parallelism:
+   Parallel
+  Execution                Data Paralellism:
+                           Vector Computing
+                           Loop-level parallelism
+
+                                                                   323
+4.1. HARDWARE BUILDING BLOCKS
+TRM AND INTERCONNECTS
+
+                                324
+TRM: Tiny Register Machine*
+ Extremely simple processor on FPGA with Harvard architecture.
+ Two-stage pipelined
+ Each TRM contains
+      Arithmetic-logic unit (ALU) and a shifter.
+      32-bit operands and results stored in a bank of 2*8 registers.
+      local data memory: d*512/256 (**) words of 32 bits.
+      local program memory: i*1024/256 instructions with 18/16 bits.
+      7 general purpose registers
+      Register H for storing the high 32 bits of a product, and 4 conditional registers C, N, V, Z.
+ No caches
+                     * Invented and implemented by Dr. Ling Liu and Prof. Niklaus Wirth
+                     ** Xilinx / Lattice Boards
+                                                                                                  325
+TRM Machine Language
+ Machine language: binary representation of instructions
+ 18/16-bit instructions
+ Three instruction types:
+        Type a: arithmetical and logical operations
+        Type b: load and store instructions
+        Type c: branch instructions (for jumping)
+
+
+
+
+                                                                      326
+from Lectures on Reconfigurable Computing, Dr. Ling Liu, ETH Zürich
+Encoding Overview
+ Register Operations                                                                                                   Special Instructions
+                                                                                                                              (a)         op             Rd      1      000       001   xxx
+               op             Rd         0                       imm                        imm is zero extended to 32 bits
+   (a)
+         17           14 13         11 10 9                                      0                                                  17         14 13          11 10 9                         0
+
+
+   (b)         op             Rd         1      000    xx0             Rs                                                                 op           VRd       1      100       001   xxx
+                                                                                                                              (b)
+         17           14 13         11 10 9                                      0
+                                                                                                                                    17         14 13          11 10 9                         0
+
+   (c)         op             VRd        1      100    xxx             VRs
+                                                                                                                              (c)         op             Rd      1   10       xxxx      Rs
+         17           14 13         11 10 9                                      0
+                                                                                                                                    17         14 13          11 10 9                         0
+
+
+ Load and Store                                                                                                              (d)         op             Rd      1   01       xxxx      Rs
+
+                                                                                                                                    17         14 13          11 10 9                         0
+   (a)         op           Rd       0           off              Rs                 off is zero extended
+                                                                                                                                          op             Rd      1      101    xxxx     Rs
+         17         14 13         11 10 9                    3          0                                                     (e)
+                                                                                                                                    17           14 13        11 10 9         6               0
+               op           VRd      1           off              Rs
+   (b)
+         17         14 13         11 10 9                3              0                                               Branch and Link
+ Conditional Branches                                                                                                                    1111                          off                           off is 14-bit offset
+                                                                                                                                     17           14 13                                           0
+               1110               cond                 off                             off is sign extended
+          17          14 13              10 9                                0
+
+
+
+                                                                                                                                                                                                                        327
+TRM architecture
+
+
+
+
+      Figure from: Niklaus Wirth, Experiments in Computer System Design, Technical Report, August 2010
+      http://www.inf.ethz.ch/personal/wirth/Articles/FPGA-relatedWork/ComputerSystemDesign.pdf
+
+
+
+
+                                                                                                         328
+Variants of TRM
+ FTRM
+      includes floating point unit
+ VTRM (Master Thesis Dan Tecu)
+      includes a vector processing unit
+      supports 8 x 8-word registers
+      available with / without FP unit
+ TRM with software-configurable instruction width
+  (Master Thesis Stefan Koster, 2015)
+
+
+
+
+                                                     329
+Initial Multicore Experiments
+TRM12 Bus                                                                                                                       TRM12 Ring
+ Column 0                                                                             DDR2                      Column 2
+
+                      C0                                                       C6                                                RS232
+                              N0                                                       N6
+                                                                                                                                         0111        0111        0111       0111        0111        0111
+                      C1                                                       C7                                                        TRM0
+                                                                                                                                          1110      TRM1
+                                                                                                                                                     1110        TRM2
+                                                                                                                                                                  1110      TRM3
+                                                                                                                                                                             1110       TRM4
+                                                                                                                                                                                         1110      TRM5
+                                                                                                                                                                                                    1110
+
+                              N1                                                       N7
+                      C2                                                       C8
+
+
+
+
+                                                                                                                                          TRMRing
+
+
+
+
+                                                                                                                                                       TRMRing
+
+
+
+
+                                                                                                                                                                  TRMRing
+
+
+
+
+                                                                                                                                                                              TRMRing
+
+
+
+
+                                                                                                                                                                                         TRMRing
+
+
+
+
+                                                                                                                                                                                                     TRMRing
+                              N2                                                       N8
+
+        outbound arbiter                                         outbound arbiter
+                                   inbound arbiter                                       inbound arbiter
+
+                                                                                                                           H0
+                                                                                                                           H1            node0      node1        node2      node3       node4      node5
+                                                                                                                           H2
+                                                                                                                           H3
+                                               inbound arbiter                                           inbound arbiter
+                outbound arbiter                                           outbound arbiter
+
+                                        N3                                                         N9
+                              C3                                                          C9
+
+                                        N4                                                         N10                                   node11     node10       node9      node8       node7      node6
+                              C4                                                         C10
+
+                                        N5                                                         N11
+
+
+
+
+                                                                                                                                          TRMRing
+
+
+
+
+                                                                                                                                                       TRMRing
+
+
+
+
+                                                                                                                                                                  TRMRing
+
+
+
+
+                                                                                                                                                                              TRMRing
+
+
+
+
+                                                                                                                                                                                         TRMRing
+
+
+
+
+                                                                                                                                                                                                     TRMRing
+                              C5                                                         C11                        Column 3
+                                                                                                        RS232TR
+ Column 1
+                                                                                                        Timer
+
+                                                                                                         LCD                             0111        0111        0111
+                                                                                                                                         TRM11
+                                                                                                                                          1110      TRM10        TRM9
+                                                                                                                                                                  1110       0111
+                                                                                                                                                                            TRM8         0111
+                                                                                                                                                                                        TRM7        0111
+                                                                                                                                                                                                   TRM6
+                                                                                                         LEDs
+                                                                                                                                                     1110                    1110        1110       1110
+
+   Ci     :   processor core                     Ni   :   network controller        RS232TR    :   RS232 transmitter receiver
+
+
+
+
+                                                                                                                                                                                                        330
+4.2. HARDWARE SOFTWARE CODESIGN
+
+
+                                  331
+HW/SW co-design
+        System specification, HW/SW
+                partitioning                    One Program
+
+       Program                Program
+   microcontroller in      system specific
+        C/C++             hardware in HDL
+
+                                               One Toolchain
+    Compilation             Synthesis
+
+
+
+      Microcontroller + machine code +
+         specific hardware (eg. DSP)
+                                              System on FPGA
+
+                                             Active Cells approach for
+        Traditional HW/SW co-                  embedded systems
+         design for embedded                       development
+                systems
+                                                                    332
+Vision: Custom System on Button Push
+
+
+      System                                Electronic
+      design as                             circuits
+      high-level
+      program
+      code
+
+
+      Computing model   Compiler,           Programmable
+      Programming       Synthesizer,        Hardware
+      Language          Hardware Library,   (FPGA)
+                        Simulator
+
+
+                                                           333
+                                                               Inspired by
+Active Cells Computing Model                                         •
+                                                                     •
+                                                                         Kahn Process Networks
+                                                                         Dataflow Programming
+                                                                     •   CSP (e.g. Google's Go)
+                                                                     •   Actor Model (e.g. Erlang)
+On-chip distributed system
+Cell
+      Scope and environment for a running isolated process.
+      Integrated control thread(s)
+      Provides communication ports
+Net
+      Network of communication cells
+      Cells connected via channels (FIFOs)
+
+
+
+                                                                                            334
+Software  Hardware Map
+
+               cell
+
+
+     channel
+
+
+
+
+                      fifo
+
+
+                             335
+Consequences of the approach
+
+ No global memory
+ No processor sharing
+ No pecularities of specific processor
+ No predefined topology (NoC)
+ No interrupts
+
+
+                          No operating system
+
+                                                 336
+Cell
+                                non-typed communication ports
+type
+BernoulliSampler* = cell (probIn: port in; valOut: port out);
+var
+  r: Random.Generator;
+                                                                     probIn
+  p: real;
+begin
+                                                           Bernoulli
+  new(r);      blocking receive                            Sampler
+  loop                                         Cell
+      p << probIn;                             Activity               valOut
+      valOut << r.Bernoulli(p);
+  end
+end BernoulliSampler;        asynchronous send
+
+                                                                               337
+Properties
+                                                Properties can influence both,
+                                                the hardware synthesis and the
+                                                generation of software code.
+
+
+type
+  Controller = cell {Processor=TRM, FPU, DataMemory=2048, BitWidth=18}
+            (in: port in (64); result: port out);
+  ...
+
+                                                                            FPU
+  begin                      Port Width
+                                                              Controller
+     (* ... controller action ... *)                          (TRM)
+  end Controller;
+....
+
+
+
+
+                                                                                  338
+Configurable Processor on PL
+
+          Tiny Register Machine
+
+           FPU                 Vector Unit         Multiplier
+             on          off     on          off     on         off
+
+           Instruction         Data Memory         Program
+           Width                                   Memory
+            14 16 18 20 22       0.5k 1k 1.5k        0k 1k 2k 3k 4k
+
+
+
+
+                                                                      339
+Engine                                                Engines are prebuilt components
+                                                      instantiated as electronic circuits
+                                                      on a target hardware
+
+type
+Merger = cell {Engine, inputs=1}
+    (ind: array inputs of port in; outd: port out);
+var data: longint;
+begin
+    loop
+       for i := 0 to len(in)-1 do
+                                                                      …
+          data << ind[i]
+          outd << data;                                        Merger
+       end
+    end
+ end Merger;
+
+
+
+
+                                                                                    340
+Unit of Deployment: (Terminal) Cellnet                                           engine
+                                                                                                FIFO
+                                                                                                         TRM
+ Network* = CELLNET                                                     rx           8
+ VAR
+    detector: PitchDetector;                                       I2SSampler            PitchDetector
+    tx : Engines.UartTx;
+    rx: Engines.UartRx;
+                                                                        tx
+    sampler: I2SSampler;
+    rgb: RGB;                     properties                           RGB           1
+ BEGIN
+    NEW( detector );
+                                                                                non-terminal
+    NEW( tx {ClkDivisorWidth=16, InitClkDivisor=434, CtsPortUnused=1});         cellnet
+
+    NEW( rx {ClkDivisorWidth=16, InitClkDivisor=434, RtsPortUnused=1});
+    NEW( rgb );
+    NEW( sampler );
+    CONNECT(detector.uartOut, tx.input);          fifo depth (if any)
+    CONNECT(rx.output,detector.uartIn,8);
+    CONNECT(sampler.output, detector.i2s);
+    CONNECT(detector.colorOut, rgb.input, 1);
+ END Network;
+                  connection
+                                                                                                       341
+Hierarchical Composition: non-terminal Cellnets
+                                    engine
+                                                                                               TRM
+         rec                  rx                         8
+
+
+
+   enb   clk
+                              I2S     Sampler          BiasCorr                  streamer
+                                                                              PitchDetector
+   ws    dat
+                                                        I2SSampler
+
+          R                                                            FIFO             AXI4 stream connect
+
+
+         G               PWM        RainbowCol           1
+
+
+          B
+                                                 RGB
+                                                             Cellnet
+         snd                  tx
+                                                                               Device utilisation:
+                                                                               ICESTORM_LC: 4134/ 7680 53%
+               wire connect                                                    ICESTORM_RAM: 7/ 32 21%
+                                                                                                    342
+Hierarchical Composition: non-terminal Cellnet
+I2SSampler = CELLNET (output: PORT OUT);
+VAR
+   i2s: Engines.I2S;
+   sampler: Engines.Sampler;
+                                                   ports
+   biasCorrector: Engines.BiasCorrector;
+BEGIN
+   NEW( i2s );
+   NEW( sampler );
+   NEW( biasCorrector );
+   CONNECT(i2s.output, sampler.input);
+   CONNECT(sampler.output, biasCorrector.input);
+   DELEGATE(output, biasCorrector.output);
+END I2SSampler;
+
+                      enb   clk
+
+port delegation                      I2S           Sampler   BiasCorr
+                      ws    dat
+                                                                              343
+                                                                 I2SSampler
+Software  Hardware Map
+                                                         FIFO
+  cell                                                          softcore
+                         ZYNQ PL
+   ARM   TRM                            thread
+                              PS
+                  port
+
+
+
+
+                                                  AXI4
+   ARM   ENGINE
+
+
+
+
+         ENGINE
+                                                                    hw
+                                                                    engine
+
+         engine                    AXI4 Stream
+                                   Interconnect
+
+                                                                           344
+Hybrid Compilation
+ cellnet N;
+
+ type A=cell(pi: port in; po: port out);
+ var x: integer;
+ begin
+ … x << pi; … po << x; …
+ end A;
+
+ var a,b: A;
+ begin
+ … connect(a.po, b.pi)
+ end N.
+
+
+
+Code body                                  Role               Compilation method
+Cell (Softcore)                            Program logic      Software Compilation
+Cell (Engine)                              Computation unit   Hardware Generation
+Cell Net                                   Architecture       Hardware Compilation
+                                                                                     345
+Implementation Alternatives (1)
+
+
+                        Spartan3 Backend
+             compiler                       bitstream
+    source              Spartan3e Backend
+             frontend
+                        …
+                        Zybo Backend
+
+    + simple
+    - redundant
+    - not flexible
+    - hard to extend
+                                                        346
+Implementation Alternatives (2)
+
+              compiler           cellnet
+   source                        interpreter        bitstream
+              frontend           backend
+
+
+
+                     Hardware Library   Component
+                                        Library
+
+
+   + extensible
+   + not redundant
+   - not simple
+   - static configuration limits flexibility
+                                                                347
+Implementation Alternatives (3)
+
+            compiler
+   source               executable      hdl runtime         bitstream
+            frontend
+
+
+
+                            Hardware Library   Component Library
+                            Executables        Executables
+
+
+   + extensible
+   + not redundant
+   + simpler
+   + simulation becomes execution
+                                                                        348
+Frontend
+
+                                         Software
+                                        Software
+                                        Software
+                                         Libraries
+                                         Libraries
+                                        Libraries
+
+
+
+Source Code              Intermediate
+              Compiler                  Compiler
+ (Module)                    Code                    Executable
+              Frontend                  Backend
+                           (Module)
+
+
+                                        Simulation   Visualization   HDL Backend
+                                         Runtime       Runtime         Runtime
+
+
+
+
+                                                                              349
+Backend
+                    HDL Backend Runtime
+      HW Library         Dependency
+                           Analysis
+
+
+                         Dependency       HDL Code
+      Executable           Graph          Generator
+
+     Intermediate
+         Code
+       (Module)                           HDL Code
+                          Instruction
+                        Code Generator
+      Compiler                            TRMKernel
+                                         TRM  Kernel
+                                              Kernel
+      Backend                            TRM            FPGA Vendor
+                                           TRMCode
+                                          TRM
+                                          TRM  Code
+                                               Code    Implementation    bitstream
+                                          Executable
+                                          Executable
+                                         Executable         Tools
+        Runtime
+       Runtime
+       Runtime
+        Libraries
+       Libraries                         ARMKernel
+                                         ARM  Kernel
+       Libraries
+                                          ARMCode
+                                         ARM   Code                     Deployment
+                                          Executable
+                                         Executable
+
+                                                                                     350
+Extensibility: Defining components and platforms
+Software HLL Code                              Build Command
+type Gpo =                                     AcHdlBackend.Build
+cell{Engine,DataWidth=32,InitState="0H"}           --target="ZyboBoard"
+(input: port in);                                  -p="Vivado"
+                                                   CRBM.TestCellnet ~
+
+
+
+
+   Component Specification                           Platform Specification
+
+Hardware HDL Code                              Hardware Platform and Tools
+module Gpo                                     Hardware Types
+#( parameter integer DW = 8 … )
+(                                              Platform Instances
+input aclk, input aresetn , input [DW−1:0] …   Vendor specific tools
+);
+                                                                              351
+Component Specification
+module Gpo;
+import Hdl := AcHdlBackend;
+var c: Hdl.Engine;
+begin
+     new(c,"Gpo","Gpo");
+     c.SetDescription("General Purpose Output … ");                  Identification and description
+    c.SupportedOn("∗"); (∗ portable ∗)                                                 Supported devices
+    c.NewProperty("DataWidth","DW",Hdl.NewInteger(32),Hdl.IntegerPropertyRangeCheck(1,Hdl.MaxInteger));
+    c.NewProperty("InitState","InitState",Hdl.NewBinaryValue("0H"),nil);                           Parameters
+    c.SetMainClockInput("aclk"); (* main component's clock *)
+    c.SetMainResetInput("aresetn",Hdl.ActiveLow); (* active-low reset *)
+    c.NewAxisPort("input","inp",Hdl.In,8);                                                           Ports
+    c.NewExternalHdlPort("gpo","gpo",Hdl.Out,8);
+
+    c.NewDependency("Gpo.v",true,false);                                           Dependencies
+    c.AddPostParamSetter(Hdl.SetPortWidthFromProperty("inp","DW"));
+    c.AddPostParamSetter(Hdl.SetPortWidthFromProperty("gpo","DW"));         Configuration Actions
+     Hdl.hwLibrary.AddComponent(c);
+end Gpo.
+                c.NewExternalHdlPort("gpo","gpo",Hdl.Out,8);
+                                                                                                           352
+Target Platform Specification
+module Basys2Board;
+import Hdl := AcHdlBackend, AcXilinx;
+var t: Hdl.TargetDevice;
+     pldPart: AcXilinx.PldPart;
+     ioSetup: Hdl.IoSetup;
+     pin: Hdl.IoPin;
+begin
+     new(pldPart,"XC3S100E-4CP132");
+     pldPart.SetJtagChainIndex(0);
+     new(t,"Basys2Board",pldPart);
+                                                                                      FPGA Part
+    new(pin,Hdl.In,"B8","LVCMOS33");
+    t.NewExternalClock(pin,50000000,50,0); (* ExternalClock0 *)
+    t.SetSystemClock(t.clocks.GetClockByName("ExternalClock0"),1,1);
+    new(pin,Hdl.In,"G12","LVCMOS33");
+                                                                                 System Signals
+    t.SetSystemReset(pin,true);
+
+    new(ioSetup,"Gpo_0");
+    ioSetup.NewIoPort("gpo",Hdl.Out,"U16,E19,U19,V19","LVCMOS33");
+    t.AddIoSetup(ioSetup);
+                                                                       Mapping of external Ports
+     Hdl.hwLibrary.AddTarget(t);
+end Basys2Board.
+
+
+
+     ioSetup.NewIoPort("gpo",Hdl.Out,"U16,E19,U19,V19","LVCMOS33");
+                                                                                             353
+Generic Peer-to-Peer Communication Interface
+ Use of AXI4 Stream interconnect standard from ARM
+      Generic, flexible      master must assert                               slave can wait for
+                              tvalid and keep                                  master's tvalid and
+      Non-redundant          asserted                                         then assert tready
+
+
+
+                           TVALID:
+
+
+
+
+                                           Multiplexing network
+                           Data valid
+                                                                         TREADY:
+                                                                  Ready to process
+       Sender                                                                                    Receiver
+        port               Select                                           Select                 port
+
+
+                           Data out                                        Data in
+
+
+
+          clk                                                                                        clk    354
+Case Study 1: ECG
+Focus: Resources and Power
+
+          Real-time                                            Wave
+                                                              proc_1
+
+          ECG Monitor                          Signal
+                                                               Wave
+                                                                           QRS             HRV              Disease
+                                                              proc_2
+                                               input                      detect          analysis         classifier
+                                              ECG                                                                     out
+                                           bitstream           Wave                                                 stream
+                                                              proc_8
+           ECG
+          Sensor
+
+
+                                                           FIFO20
+                    UART
+                   controller                                                         CF
+          RS232             FIFO1           FIFO9                                  controller
+                                    TRM2                   FIFO19                                    CF
+                                ·    ·
+                   TRM1         ·    ·       TRM10          TRM11        TRM12
+                                ·    ·
+                                                       FIFO17     FIFO18
+                                    TRM9                                                             LCD
+                                                           FIFO33                    LCD
+                           FIFO8           FIFO16
+                                                                                   controller
+
+                                                           FIFO34
+                                                                           Virtex-5LX50T FPGA
+                                                                                        Xilinx ML505 board                   355
+Resources
+ ECG Monitor*
+          #TRMs      #LUTs     #BRAMs         #DSPs          TRM load
+          12         13859     52             12             <5%
+                     (48%)     (86%)          (25%)          @116 MHz
+
+
+ Maximum number of TRMs in communication chain
+
+          FPGA       #TRMs     #LUTs          #BRAMs         #DSPs
+          Virtex-5   30        27692 (96%)    60             30
+                                              (100%)         (62%)
+          Virtex 6   500
+
+                             *8 physical channels @ 500 Hz sampling frequency
+                             implemented
+                                    356    on Virtex 5                          356
+Comparative Power Usage
+ Preconfigured FPGA (#TRMs, IM/DM, I/O, Interconnect fixed)
+  versus fully configurable FPGA (Active Cells)
+
+
+                                                                        System          Static          Dynamic Power
+               Core 0                      Core 3
+                                                                                        Power (W)       (W)
+               Core 1                      Core 4
+               Core 2                      Core 5
+
+
+
+
+                                                                        Preconfigured         3.44           0.59
+                   Core 6
+                   Core 7
+                   Core 8
+                                      Core 9
+                                      Core 10
+                                      Core 11
+                                                                        ("TRM12")
+                        Wave
+                        proc_
+                          1                                             Dynamically            0.5           0.58
+                                                                        configured
+                        Wave
+                        proc_
+                          2
+        Sign                    QR
+          al                     S               HRV        Disease
+        inpu                    det             analysis   classifier
+          t                     ect
+
+
+
+
+                        Wave
+                        proc_
+                          8
+
+
+
+
+                                                                                          86% saving!
+                                                                                                                        357
+Case Study: Non-Invasive Continuous Blood Pressure Monitor
+Focus: Development Cycle Time
+
+
+
+
+                                   Sensor control and      Sensors and Motors
+      A2 Host OS with GUI on ARM   medical algorithms on   on Bracelet
+                                   Zynq PL
+
+
+
+
+                                                                                358
+Medical Monitor Network On Chip
+
+
+
+
+Dominated by TRM processors. Feedback driven. Not performance critical.
+                                                                    359
+                                                            359
+Development Cycle Times
+
+                  Step                        Medical   OCT
+                                              Monitor   (full)
+                  Software Compilation        4s        2s
+                  Hardware                    20 min    20 min
+                  Implementation
+                  Stream Patching (all)       2 min     -
+                  Stream Patching (typical)   12 s      -
+                  Deployment                  11s       16s
+
+
+
+
+       sporadic                                                  often         360
+                                                                         360
+Case Study 3: Optical Coherence Tomography
+Focus: Performance
+
+
+
+
+                                A(λi) = A(1/fi)
+
+                                                  z-Axis Processing
+
+                                                  1. Non uniform sampling
+                                                             ~
+                                                     A(λi)  A(f i)
+
+                                                  2. Dispersion compensation
+                         f(z)
+                                                  3. (Inverse) FFT
+             z
+                     x
+                                                  … for many lines x in a row (2d)
+                     y                            … and many rows y in a column (3d)
+                                                                                   361   361
+A component of OCT image processing
+Dispersion Compensation
+
+
+
+
+           Dominated by Engines. Dataflow driven.
+                                                    362
+                                                      Perceptron
+Case Study: ANN                                         x0   w0       x1         w1          x2       w2    b
+
+
+
+                                                        x0
+                                                        x0   y0
+                                                             y0       x1
+                                                                      x1          y1
+                                                                                  y1         x2
+                                                                                             x2       y2
+                                                                                                      y2
+   Programmable Logic
+                                            (More      Í             Í                      Í
+                    ANN Layer 1
+                                            Layers)
+ARM SoC                                P2
+                                                                      +
+
+                                                                      zz                    InnerProdFlt
+          x
+                                  P1   R2                          input[0]
+                                                                    input[0]
+
+                                                                      +         input[1]
+                                                                                 input[1]
+
+                                                                   output
+                                                                   output
+          b             P0        R1                                  xx
+
+
+
+                                                             Fix                    Frac
+
+          w             R0
+                                                             LUT                -                 Í
+
+
+                                                                                                  +
+    z
+                                                                           yy                     Sigmoid
+
+
+                                                                           y
+                                                                                                                363
+Performance and Resource Usage
+                 Medical Monitor      Simple OCT           OCT                          Perceptron
+Architecture     Spartan 6            Zynq 7000            Zynq 7000                    Zynq 7000
+                 XC6SLX75             XC7Z020              XC7Z020                      XC7Z010
+Resources        28% Slice LUTs,      11% Slice LUTs,      17% Slice LUTS               83% Slice LUTS,
+                 4% Slice Registers   6% Slice Registers   8% Slice Registers           67% Slice Registers
+                 80% BRAMs            7% BRAMs             22% BRAMs                    13.33% BRAMs,
+                 24% DSPs             15% DSPs             31% DSPs                     21% DSP
+                                      1 ARM Cortex A9      1 ARM Cortex A9              1 ARM Cortex A9
+Clock Rate       58 MHz               118 MHz              50 MHz                       147 MHz
+Data Bandwidth   1.25 Mbit /s (in)    236 MWords/s (in)    50 MWords/s (in)             9.6 GBits/s in
+                 23 kB/s (out)        118 MWords/s (out)   50 MWords/s (out)            9.6 GBits/s out
+Performance      --                   8.3 GFPOps*          4.3 GFPOps*                  4.9 GFlops
+                                      up to 32 GFPops**
+Power            ~2W                  ~5W                  ~5W                          2.1 W
+
+
+
+
+                                                                         ** Fixed point operations, 32bit
+                                                                                                              364
+                                                                         * when instantiated 4 times
+Conclusion
+ActiveCells: Computing model and tool-chain for configurable computing
+
+
+ Configurable interconnect  Simple Computing, Power Saving
+ Embedding of task engines  High Performance
+ Hybrid compilation Quick Development
+ Backend execution  Eased Flexibility and Extensibility
+
+
+
+
+                                                                         365
+Mapping to Hardware – Simple Example
+SimpleNetwork* = CELLNET                                                   rx                 tx
+VAR
+  sum: Sum; inOut: InOut;                                                      fifo           fifo
+  tx : Engines.UartTx;
+  rx: Engines.UartRx;
+BEGIN
+                                                                                      inOut
+  NEW( tx {ClkDivisorWidth=16, InitClkDivisor=434, CtsPortUnused=1});
+  NEW( rx {ClkDivisorWidth=16, InitClkDivisor=434, RtsPortUnused=1});
+  NEW( sum );                                                           fifo                       fifo
+  NEW(inOut);
+  CONNECT(rx.output, inOut.uartIn,8);
+  CONNECT(inOut.uartOut, tx.input,8);                                                 Sum
+  CONNECT(sum.out, inOut.in,8);
+  CONNECT(inOut.out, sum.in,8);
+END SimpleNetwork;
+                                                  Blackboard / Code
+                                                 inspection
+                                                                                                   366
+Lattice iCE40 HX4K-tq144 Chip
+
+
+               Resources
+               LCells (4-input   7680
+               LUTs) +
+               RAMs              32 x 4 KBit
+                                 (32 x 256x16 bit)
+               DSPs              -
+
+
+
+
+                                                     367
+Resource Usage Scenarios
+
+         TRM ->        TRM -fifo->   TRM –fifo->   TRM –fifo->   TRM -> 8 fifo     TRM -> 8 fifo
+         LED           TRM ->        TRM –fifo->   TRM –fifo->   (8) -> TRM ->     (1) ->
+                       LED           TRM ->        TRM –fifo->   LED               TRM -> LED
+                                     LED           TRM ->
+                                                   LED
+
+LBs      1696 / 7680   3371/ 7680    5116/ 7680    6816/ 7680    3808 / 7680       3947 / 7680
+RAMS     3 / 32        8 / 32        13 / 32       18 / 32       22 / 32           6 / 32
+                                                                 (pnr failed for   (pnr failed for
+                                                                 50 MHz)           50 MHz)
+
+
+
+
+        TRM ≈ 22% (LBs), 10% (BRAMs); Fifo ≈1% (LBs) + 7% (BRAMs)
+                                                                                                 368
+Lab Scenario 0: PWMTester
+
+
+        wire connect
+                                                                  TRM
+                                AXI4 stream connect
+    R
+
+
+
+    G         PWM                                     PWMTester
+    B
+                       engine
+
+
+
+
+                                                                   Device utilisation:
+                                                                   ICESTORM_LC: 1840/ 7680 23%
+                                                                   ICESTORM_RAM: 3/ 32 9%
+                                                                                      369
+Lab Scenario 1: Candle
+                              engine
+                                              AXI4 stream connect
+
+  enb   clk
+                        I2S                               TRM
+  ws    dat
+
+
+                                       CandleCell
+         R
+
+
+
+        G             PWM
+         B
+
+
+
+
+              wire connect
+
+
+                                                                    Device utilisation:
+                                                                    ICESTORM_LC: 1949/ 7680 25%
+                                                                    ICESTORM_RAM: 3/ 32 9%
+                                                                                       370
+Lab Scenario 2: Sampler
+                    engine
+                                            AXI4 stream connect
+
+
+  enb   clk
+              I2S                                                              TRM
+  ws    dat
+
+
+
+
+        rec   rx                        8                         Streamer
+                                                  FIFO
+
+        snd   tx
+                     Serial
+                              Cellnet
+          R   Gpo
+                                                              Device utilisation:
+                                                              ICESTORM_LC2099/ 7680 27%
+                                                              ICESTORM_RAM: 4/ 32 12%
+                                                                                 371
+Lab Scenario 3:Tuner                                         AXI4 stream connect
+                                   engine
+                                                                                           TRM
+        rec                  rx                         8
+
+
+
+  enb   clk
+                             I2S     Sampler          BiasCorr                streamer
+                                                                           PitchDetector
+  ws    dat
+                                                       I2SSampler
+
+         R                                                          FIFO
+
+
+        G               PWM        RainbowCol           1
+
+
+         B
+                                                RGB
+
+
+        snd                  tx
+                                                        Cellnet             Device utilisation:
+                                                                            ICESTORM_LC: 4134/ 7680 53%
+              wire connect                                                  ICESTORM_RAM: 7/ 32 21%
+                                                                                               372
+

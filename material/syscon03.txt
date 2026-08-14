@@ -1,0 +1,784 @@
+1.3. MINOS KERNEL
+
+
+                    89
+                                        Note that the hardware starts completely unininitialized:
+System Startup                          no address translation, no caches, one thread, no
+                                        interrupts enabled, gpios not configured etc., so there is a
+                                        need for some bootstrapping in the beginning
+
+
+RPI (2) VC / firmware                                OS Initializer (we!)
+
+• Initialize hardware
+                                                     • Set stack registers for all processor modes
+• Copy boot image to RAM
+                                                     • Setup free heap list and module list
+• Jump to OS boot image (Initializer)
+                                                     • Initialize MMU & page table
+                                                     • Setup interrupt handlers & runtime vectors
+                                                     • Start timer & enable interrupts
+                                                     • Initialize other runtime data structures
+                                                     • Initialize UARTs
+                                                     • Initialize RAM disk
+                                                     • Enter scheduling loop on OS
+
+                                                                                                       90
+Modular Kernel Structure
+The Big Picture
+
+                                       Minos                 Command
+                                                             Interpreter and
+                                                             Scheduler
+
+
+                       Modules
+     Dynamic Linker:
+                                                                  "imports"
+     Module Loader
+
+                         File                          I/O                     Kernel Logging etc.
+                       System
+
+
+
+
+                       Kernel                        Runtime                   floating point emulation,
+                                                                               memory allocation …
+
+
+                                 Memory Management
+                                 Device Drivers
+
+                                                                                                           91
+Modular Kernel Structure
+Minos Modules in More Detail
+
+                                               OS                                 User Interface
+                                                          Minos
+                                                                                  Command
+                                                                                  Interpreter and
+                                                                                  Scheduler
+                      Module
+                      Loader         Modules            Dynamic Linker:
+                                                        Module Loader
+
+                        File                             I/O
+                      System
+                                   RamVolumes          SerialLog          Uart          API
+        abstract block device
+        & concrete FS methods            OFS                   Devices             abstract            Tools
+                                                                                   character
+                                                                                   device
+
+                      Kernel              64 bit ops   Runtime                    floating                Tools
+                                                                                  point
+                                                                                  emulation
+                                                                                                    Strings    Log
+                                Kernel                   Builtins         Heaps
+                                                                                          memory
+                       UartMin       Platform             FPE                             allocation                 92
+                                                                                          unit
+Kernel Module
+MODULE Kernel;                              Platform
+  IMPORT SYSTEM, Platform;                  FPE64
+  TYPE …                                    Builtins
+    (* types of runtime data structure *)   Heaps
+  VAR …                                     UartMin
+    (* global runtime data structures *)    Kernel
+  PROCEDURE P* (…); (* exported *)          Utils
+  BEGIN …                                   Strings
+    (* low level routine *)                 Device
+  END …;                                    Uart
+  PROCEDURE … (…); (* internal *)           Log
+    (* low level routine *)                 SerialLog
+  BEGIN …                                   OFS
+  END …;                                    IFSRamVolumes
+BEGIN …                                     Tools
+  (* runtime initialization *)              Modules
+END Kernel.                                 Minos
+
+
+                                                       93
+Memory Layout -- Objectives
+ As simple as possible
+                                        4G                     0xFFFFFFFF
+ Support null-pointer checks via MMU
+ Classical Heap / Stack layout
+ 1 MB pages                            1G                     0x40000000
+                                                 devices       0x3F000000
+
+                                                    VC
+                                        768M                   0x30000000
+
+
+
+
+                                        32k      kernel.img    0x8000
+                                        0                      0x0
+                                                 physical
+                                               address space
+                                                                            94
+ Memory Layout: big picture
+                           0xFFFF'FFFF
+                           (4G-1)
+
+
+
+
+0x4000'0000
+0x3F00'0000
+              devices
+                 VC
+0x3000'0000
+
+
+
+
+ 0x10'8000
+ 0x10'0000
+
+              kernel.img
+       0x0                 0x8000
+
+
+              physical
+                                         95
+ Memory Layout: big picture
+                               0xFFFF'FFFF
+                               (4G-1)
+
+
+
+
+0x4000'0000
+0x3F00'0000
+              devices
+                  VC
+0x3000'0000
+
+
+
+
+              kernel.img
+ 0x10'8000
+               initial stack
+ 0x10'0000
+              kernel.img
+               first 1 MB
+       0x0
+
+
+              physical
+                                             96
+ Memory Layout: big picture
+                               0xFFFF'FFFF                                    0xFFFFFFFF
+                               (4G-1)                              1MB
+                                                                              0xFFF00000
+
+
+
+
+0x4000'0000                                                                   0x40000000
+0x3F00'0000
+              devices                   1:1 (strongly ordered)   devices      0x3F000000
+
+                  VC                                                VC
+0x3000'0000                                                                   0x30000000
+                                                                              (768 M)
+                                                 1:1
+
+              kernel.img
+ 0x10'8000                                                       kernel.img
+               initial stack
+ 0x10'0000
+              kernel.img
+               first 1 MB
+       0x0
+
+
+              physical                                           virtual
+                                                                                           97
+Memory Layout: big picture
+                              0xFFFFFFFF                                      0xFFFFFFFF
+                              (4G-1)                               1MB
+                                                                              0xFFF00000
+
+
+
+
+0x40000000                                                                    0x40000000
+0x3F000000
+             devices                   1:1 (strongly ordered)   devices       0x3F000000
+
+                 VC                                                VC
+0x30000000                                                                    0x30000000
+                                                                              (768 M)
+                                                1:1
+
+             kernel.img
+  0x108000                                                      kernel.img
+              initial stack
+  0x100000
+             kernel.img
+              first 1 MB                                         first 1 MB          unmapped
+      0x0
+
+
+             physical                                           virtual
+                                                                                                98
+Virtual Memory Layout: Heap, Stack, RAMDisk
+                                 0x3000'0000
+
+
+               RAM Disk (256M)
+
+
+                                 0x2000'0000
+                 stack (16M)
+                                 0x1F00'0000
+                 unmapped
+                                 0x1EF0'0000
+
+
+
+                heap (493 MB)
+
+
+
+
+                                 0x0020'0000
+                  kernel.img     0x0010'8000
+                                 0x0010'0000
+                 first 1 MB
+                                 0x000'00000
+
+
+                virtual
+                                               99
+Exception Table on ARM
+
+Type                    Mode         Address*    return link(type)**
+Reset                   Supervisor   0x0         undef
+Undefined Instruction   Undefined    0x4         next instr
+SWI                     Supervisor   0x8         next instr
+Prefetch Abort          Abort        0xC         aborted instr +4
+Data Abort              Abort        0x10        aborted instr +8
+Interrupt (IRQ)         IRQ          0x18        next instr +4
+Fast Interrupt (FIQ)    FIRQ         0x1C        next instr +4
+
+* alternatively High Vector Address = 0xFFFF0000 + adr (configurable)
+** different numbers in Thumb instruction mode
+                                                                        100
+ Virtual Memory Layout: IRQ Table / MMU
+                                        unused             64KB-64
+
+                                      Fast IRQ Adr    4B
+               1MB                      IRQ Adr       4B
+0xFFF0'0000                           Not assigned    4B
+                                     Data Abort Adr   4B
+                                      Prefetch Adr    4B
+                                        SWI Adr       4B
+                                      UNDEF Adr       4B
+                                       RESET Adr      4B
+                        0xFFFF0020
+                                          FIQ         4B                                  Pipeline!
+                                          IRQ         4B
+                                      Not assigned    4B
+                                       Data Abort     4B
+                                     Prefetch Abort   4B
+                                          SWI         4B
+                                        UNDEF         4B
+                                        RESET         4B
+                                                                     LDR PC, [PC+0x18]
+                        0xFFFF0000
+                        0xFFFEFFFF                                   encoded as hex number 0x359ff018
+                                      MMU Table       16KB
+                        0xFFFEC000
+                        0xFFFEBFFF                    16KB
+                                        UNDSP
+                        0xFFFE8000
+                        0xFFFE7FFF
+                                     ABORT Stack      16KB
+                        0xFFFE4000
+0x000'00000             0xFFFE3FFF
+
+              virtual                  IRQ Stack      911KB
+
+                        0xFFF00000                                                                    101
+Initialization: Kernel (body)
+                                                      SYSTEM.LDPSR(u, src) [instruction MSR]
+                                                      u=0       PSR of current processor mode
+                                                      u=1       PSR of saved processor mode
+VAR lnk: PROCEDURE;                                   src       value to be loaded in PSR, an expression
+...
+BEGIN (* do not enter any call here --> link register consistency ! *)
+
+  SYSTEM.PUT32(ADDRESSOF(lnk), SYSTEM.LNK());
+
+  SYSTEM.LDPSR( 0, Platform.SVCMode + Platform.FIQDisabled + Platform.IRQDisabled );
+  SYSTEM.SETSP(Platform.SVCSP);
+  SYSTEM.SETFP(Platform.SVCSP);
+
+  SYSTEM.LDPSR( 0, Platform.IRQMode + Platform.FIQDisabled + Platform.IRQDisabled );
+  SYSTEM.SETSP(Platform.IRQSP);
+
+
+                                                                                                     102
+Initialization: Kernel (body)
+                                                          SYSTEM.LDPSR(u, src) [instruction MSR]
+                                                          u=0       PSR of current processor mode
+                                                          u=1       PSR of saved processor mode
+VAR lnk: PROCEDURE;                                       src       value to be loaded in PSR, an expression
+...
+BEGIN (* do not enter any call here --> link register consistency ! *)
+                                                                  store link register globally – we
+  SYSTEM.PUT32(ADDRESSOF(lnk), SYSTEM.LNK());                     are switching the stack!
+
+  SYSTEM.LDPSR( 0, Platform.SVCMode + Platform.FIQDisabled + Platform.IRQDisabled );
+  SYSTEM.SETSP(Platform.SVCSP);
+  SYSTEM.SETFP(Platform.SVCSP);                             disable IRQs, stay in SVC mode
+
+
+  SYSTEM.LDPSR( 0, Platform.IRQMode + Platform.FIQDisabled + Platform.IRQDisabled );
+  SYSTEM.SETSP(Platform.IRQSP);
+                                                            new stack top for this mode
+
+                                                                                                         103
+Initialization
+Kernel (body)
+  SYSTEM.LDPSR( 0, Platform.FIQMode + Platform.FIQDisabled + Platform.IRQDisabled);
+  SYSTEM.SETSP(Platform.FIQSP);
+
+  ...
+
+  SYSTEM.LDPSR( 0, Platform.SVCMode + Platform.FIQDisabled + Platform.IRQDisabled );
+
+   InitMMU;
+   SetupInterruptVectors;
+   InitHandlers;
+   EnableIRQs;
+   OSTimer;
+   lnk
+                                         continue execution (next body)
+END Kernel.
+
+
+                                                                                      104
+Initialization
+Heap
+MODULE Heaps;
+ PROCEDURE New*( VAR p: ADDRESS; T: ADDRESS);
+ (*allocate record, add tag field of 1 word with offset -4*)
+ VAR size: SIZE;
+ BEGIN
+     p := heap + 4;
+     SYSTEM.PUT( heap, T );   (*adr of type descriptor (tag) to tagfield of new record*)
+     SYSTEM.GET( T, size );   (*obtain record size from type descriptor*)
+     heap := p + size;
+                                                                                Stack
+     ASSERT(heap < heapEnd);
+ END New;
+ ...                                                      heapEnd
+BEGIN
+   heapStart := Platform.HeapBase;
+   heap := Platform.HeapBase;
+   heapEnd := Platform.HeapEnd;                           heap
+END Heaps.
+                                                          heapBase
+                                                                                       105
+Address Translation (1 MB pages)
+
+ 31          4K           20 19            1M               0
+
+            Index                         Offset                virtual
+
+
+
+      MMU lookup
+
+
+ 31           4K          20 19             1M              0
+
+        PhysAdr[20..31]           PhysAdr[19..0] = Offset       physical
+
+
+
+
+                                                                           106
+Translation Table
+                                           31        4K   20 19    1M      0
+
+                                                 Index            Offset       virtual
+
+
+translation table   TranslationTableBase         Index
+register
+
+
+
+
+                    Translation table (4k entries)
+
+
+
+
+                                                                                   107
+Page Table Entries
+Possible entries:
+                                                                                                                                                    31    4K     20   19     1M     0
+
+
+
+
+                                                                                                                                                         Index             Offset       virtual
+
+
+
+
+ Invalid                                                                                       translation table
+                                                                                                register            TranslationTableBase                 Index
+
+
+
+
+31                                                                                   2 1 0
+
+                                         Ignored                                        00
+                                                                                                                        Translation table (4k entries)
+
+
+
+ Section
+
+ 31                          20 19        16 15 14      12 11 10 9 8        5   4 3 2   1 0
+
+      Section base address           0     S
+                                               AP    TEX      AP S B   Domain
+                                                                                I
+                                                                                M   C B 10
+                                               [2]   [2:0]   [1:0] Z            P
+                                 18
+
+(Properties define memory type and sharing attributes)
+
+
+ Page table (2nd level: 4k or 64K pages), Supersection (16 MB pages)
+                                                                                        (cf. ARM v7-A Section B.3)
+                                                                                        (cf. ARM Reference Manual v7-A Section B.3)
+Initialization: Platform.IdentityMapMemory
+VAR pageTable-: POINTER {UNSAFE} TO ARRAY 4096 OF ADDRESS;
+
+CONST
+ NormalMemory = 10D02H; StronglyOrderedMemory = 0C02H;
+
+PROCEDURE IdentityMapMemory-;
+VAR index: SIZE;
+BEGIN
+   pageTable := MMUPhysicalTableBase;
+   FOR index := 0 TO MemorySize DIV MB - 1 DO
+      pageTable[index] := index * MB + NormalMemory
+   END;
+   FOR index := MemorySize DIV MB TO LEN (pageTable) - 1 DO
+      pageTable[index] := index * MB + StronglyOrderedMemory
+   END;
+END IdentityMapMemory;
+
+BEGIN
+   IdentityMapMemory;
+   EnableMemoryManagementUnit;
+END Platform.
+
+                                                               109
+Accessing the System Control Processor
+MCR (Move to Coprocessor from Arm Register)   ARM Processor
+                                                   System
+MRC (Move to Arm Register from Coprocessor)        Control
+                                                               MMU / MPU
+                                                   Processor
+
+
+   coprocessor     CPU      Coprocessor
+     number      register    registers
+                                              coprocessor
+                                               number 15
+
+
+                      opcodes
+
+
+
+
+                                                                           110
+System Control Processor Registers
+     ARM                           Cortex A7
+ Architecture
+      ARM
+       ARM
+       ARM
+        ARM                         MPCore
+                                       ARM
+                                        ARM
+                                        ARM
+                                         ARM
+  Reference
+ Architecture
+  Architecture
+  Architecture
+   Architecture                    Technical
+                                  Architecture
+                                  Architecture
+                                   Architecture
+                                    Architecture
+ Manual   ARM
+   Reference
+   Reference
+    Reference
+    Reference                      Reference
+                                   Reference
+                                    Reference
+                                     Reference
+                                     Reference
+      v7A ARM
+ Manual
+ Manual
+  Manual
+   Manual  ARM
+           ARM
+            ARM                     Manual
+                                  Manual
+                                  Manual
+                                   Manual
+                                   Manual  ARM
+                                            ARM
+                                             ARM
+                                             ARM
+ v7,
+  v7,
+  v7,
+   v7,B4.1.154
+      B4.1.154
+       B4.1.154
+        B4.1.154                  v7,
+                                  v7,
+                                   v7,
+                                    v7,B4.1.154
+                                       B4.1.154
+                                        B4.1.154
+                                         B4.1.154
+   B4.1.154                           4.2.3.
+
+
+
+
+e.g.
+"MCR P15, 0, R0, C2, C0, 0 ; set page table base address"
+                                                            111
+Cache
+ ARM processors can support several levels of cache
+
+
+
+
+     (from ARM Architecture Reference Manual ARM v7-A, Section A3.9.2
+
+
+
+
+                                                                        112
+Cache Coherency
+Caches largely invisible to the application programmer in normal operation.
+Cache coherency breakdown:
+
+
+                    reads or writes                    reads or writes
+          agent 1                     cache   memory                     agent 2
+
+
+
+
+                                                                                   113
+Cache Coherency
+Caches largely invisible to the application programmer in normal operation.
+Cache coherency breakdown:
+
+
+                    reads or writes                    reads or writes
+          agent 1                     cache   memory                     agent 2
+
+
+
+
+Examples:
+ agent 1 = processor, agent 2 = DMA controller                                      relevant even for
+
+ agent 1 = processor (instruction cache), agent 2 = processor (data cache)        single-core systems
+
+
+ agent 1 = processor x, agent 2 = processor y
+
+                                                                                             114
+Ensuring Cache Coherency
+ Not enabling caches in the system
+      RPI starts with MMU switched off and with caches disabled
+ Use hardware coherency mechanisms configurable for memory regions
+      E.g. strongly ordered memory for memory regions containing device registers
+ Use memory maintenance operations to manage cache coherency
+  issues in software
+      E.g. when sharing information between processors
+      E.g. when changing instruction memory from data path
+
+
+
+                                                                                     115
+Memory types and attributes
+Memory type        Shareable       Other                     Objective
+attribute          attribute       attribute
+Strongly-ordered   Shareable                                 Memory accesses to Strongly-ordered
+                                                             memory occur in program order.
+Device             Shareable                                 Memory mapped peripherals that are
+                                                             shared by several processors.
+                   Non-Shareable                             Memory mapped peripherals that are
+                                                             used only by a single processor.
+Normal             Shareable       Non-cacheable             Normal memory that is shared between
+                                   Write-Through cacheable   several processors.
+                                   Write-Back cacheable
+                   Non-Shareable   Non-cacheable             Normal memory that is used only by a
+                                   Write-Through cacheable   single processor.
+                                   Write-Back cacheable
+
+ ... we might revisit this topic again when discussing memory ordering in the context of a multi-
+ core kernel.
+                                                                                                    116
+Cache properties (ARM v7)
+Data memory cache: Reads and Writes from one observer to the same
+physical location, also from different virtual addresses, always happen in
+program order
+      No memory barriers required
+Instruction caches are never written to or read from by memory load /
+store operations
+      The guarantees from above do not necessarily apply to instruction cache,
+       depending on the cache implementation
+Changing memory attributes in the page table can require a cache
+maintenance operation
+
+                                                                                  117
+Cache Coherency Issues
+Memory Location Update by a Processor not visible to other observers because
+1. new updates are still in the writing's processor cache
+2. cache of observer contains stale copy of the memory
+Two explicit mechanisms to address this
+Clean: updates made by a writer made visible to other observers that can access
+    memory at the point to which the operation is performed.
+Invalidate: A cache invalidate operation ensures that updates made visible by
+    writers that access memory are made visible to an observer that controls
+    the cache.
+                    [precise definitions in ARM Architecture Manual v7, B 2.2.6]
+                                                                                118
+Cache Maintenance
+ Instruction/Memory Cache can be selectively enabled / disabled
+
+
+
+ Cache manipulation: CRn = 7, TLB mainpulation: CRn = 8
+
+                                        clean data cache
+                                        invalidate data / instruction
+                                        cache, by set / way, by VA, ...
+
+
+
+                                                                     119
+Barriers
+ISB -- Instruction Synchronization Barrier flushes the pipeline:
+all instructions following the ISB are fetched from cache or memory.
+       Important when code is written to data memory. Example: module loading.
+       Important when instruction memory changes, e.g. page table / TLB modifications
+DMB -- Data Memory Barrier: synchronizes memory accesses and provides
+memory ordering.
+DSB -- Data Synchronisation Barrier: data memory barrier that additionally
+synchronizes the execution stream with memory accesses.
+
+
+                                               to be revisited in the multicore context
+
+Examples in "Barrier Lithmus Tests and Cookbook", ARM, 26.11.2009                    120
+When DMB?
+DMB ensures that all explicit memory accesses before DMB complete
+before explicit memory accesses after DMB
+
+                   mem                    mem     DMB    mem       mem
+                  access                 access         access    access
+
+                           can reorder                     can reorder
+E.g. required:
+ before writing to MMU Control register
+ in spinlocks: to prevent that processor reads memory before lock
+  acquired or writes memory after lock released
+
+
+                                                                           121
+When DSB?
+DSB completes only when all memory access instructions before DSB have
+completed
+                  mem     can reorder mem     DSB    mem      mem
+                 access              access         access   access
+
+                                                     can reorder
+                                must complete
+
+
+
+E.g. required:
+ after page table change
+ before waking up processes waiting on mutex (WFE / SEV)
+
+
+                                                                      122
+When ISB?
+ISB completes only when all instructions before ISB have been completed
+and the pipeline is flushed and branch brediction logic is updated
+
+                                    ISB
+
+
+                         must complete
+
+
+E.g. required:
+ TLB refresh, MMU reload
+ Self modifying code
+
+
+                                                                          123
+Initialization: Kernel.InitMMU
+(* Init the memory management unit *)
+PROCEDURE InitMMU;
+CONST
+   Platform.DisableMemoryManagementUnit;
+   Platform.pageTable[0] := 0; (* unmap page *)
+   Platform.pageTable[4095] := 0*MB + StronglyOrderedMemory;
+   Platform.EnableMemoryManagementUnit;
+END InitMMU;
+
+
+
+
+                                                               124
+Enable Memory Management Unit
+1. Set page table base address (register c2 c0)
+2. Enable full access to domain 0 (register c3 c0)
+3. set memory protection, data and unified cache, branch predicition,
+   instruction cache and high vector bits in system control register
+4. Flush And Invalidate DCache  lengthy code
+5. InvalidateTLB
+6. InvalidateICache                   Example (invalidate TLB)
+                                    MCR p15, 0, R0, c8, c7, 0 ; invalidate I+D TLB
+                                    DSB
+                                    ISB
+
+
+
+
+                                                                                     125
+

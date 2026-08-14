@@ -1,0 +1,1194 @@
+CASE STUDY 2. A2
+
+
+                   186
+Architecture
+
+
+                      Shared Memory
+
+
+                             Bus
+
+
+                 P0     P1         P2   P3
+
+
+
+           Symmetrical Multiple Processors (SMP)
+
+                                                   187
+Useful Resources (x86 compatible HW)
+osdev.org: http://wiki.osdev.org
+SDM: Intel® 64 and IA-32 Architectures Software Developer’s Manual (4000 p.)
+   Vol 1. Architecture
+   Vol 2. Instruction Set Reference
+   Vol 3. System Programming Guide
+MP Spec: Intel Multiprocessor Specification, version 1.4 (100 p.)
+ACPI Spec: Advanced Configuration and Power Interface Specification (1000 p.)
+PCI Spec: PCI Local Bus Specification Rev. 2.2 (322 p.)
+
+
+
+
+                                                                                188
+APIC Architecture
+                #1                       #2      apic timer, thermal sensor,                                 external devices
+                                                 performance monitoring,
+          local interrupts         local interrupts                                 external interrupts
+
+
+                Local                   Local
+    CPU         APIC         CPU        APIC             …..               Memory         I/O APIC
+
+
+
+
+                                                  I/O Apic -> Local APIC
+                                                  IPIs
+
+
+                                                                                                              System Bus
+
+                                                           inter-processor                                   APIC Bus
+                                                                                                     (after P6: on System/PCI bus)
+                                                           interrupts and
+                                                           external interrupts
+SDM Vol. 3, Chapter 10
+                                                                                                                                     189
+Use of the APIC
+ Messages to processors
+      Start Processor
+           Activation and Initialization of individual processors
+      Halt Processor
+           Deactivation of individual processors
+      Halt Process, schedule new process
+           Interrupt in order to transfer control to scheduler
+
+ Local timers
+      Periodical interrupts
+
+
+                                                                     190
+MultiProcessor Specification
+Standard by Intel (MP Spec 1.4)                                                      FFFF FFFF
+
+ Hardware Specification                                            Local APIC
+         Memory Map
+                                                                    I/O APIC
+         APIC
+         Interrupt Modes
+ MP Configuration Table                                            BIOS ROM
+                                                                                     000F FFFF
+                                                                                     000E 0000
+         Processor, Bus, I/O APIC                                  EBDA
+
+         Table address searched via "floating pointer structure"   BIOS data area
+
+                                                                                     0000 0000
+
+MP Spec
+                                                                                            191
+Other configuration methods
+Local APIC address ← RDMSR instruction
+Check presence of APIC and MSR via CPUID instruction
+ Local APIC register region must be mapped strong uncacheable
+
+
+IO APIC address ←ACPI table
+Advanced Configuration and Power Interface Specification
+ configuration table
+ AML code
+SDM
+ACPI Spec
+                                                                 192
+PCI Local Bus
+                                                            register
+Peripheral Component Interconnect                           (offset)
+                                                                       bits 31-24 bits 23-16 bits 15-8 bits 7-0
+
+Specification                                               00         Device ID              Vendor ID
+                                                            04         Status                 Command
+ Standardized Configuration Address                        08
+                                                                       Class
+                                                                                   Subclass   Prog IF
+                                                                                                          Revision
+  Space for all PCI Devices                                            code                               ID
+                                                                                   Header     Latency     Cache
+                                                            0C         BIST
+ Interrupt Routing Configuration                                                  type       Timer       Line Size
+                                                            10         Base address #0 (BAR0)
+Access Mechanisms                                           14         Base address #1 (BAR1)
+ PCI BIOS – offers functionality such as "find device by                             ...
+  classcode"                                                3C
+                                                                       Max         Min        Interrupt Interrupt
+  Presence determined by floating data structure in                    latency     Grant      PIN       Line
+  BIOS ROM                                                                            ...
+
+ Addressable via in / out instructions operating on
+  separate I/O memory address space
+
+
+                                                                                                               193
+2.1. ACTIVE OBERON LANGUAGE
+
+
+                              194
+Locks vs. Monitors
+
+Data                 Monitor
+
+
+
+                               Monitor
+Code
+
+
+
+
+                                         195
+Threads vs. Active Objects
+Monitor
+          Monitor            Active Object
+                                         Active Object
+
+
+
+
+Thread
+          Thread
+
+
+
+                                                         196
+Object Model
+TYPE
+   MyObject = OBJECT                           Protection
+   VAR i: INTEGER; x: X;                       Methods tagged exclusive run
+                                               under mutual exclusion
+     PROCEDURE & Init (a, b: X);
+     BEGIN... (* initialization *) END Init;
+                                               Synchronisation
+     PROCEDURE f (a, b: X): X;
+     BEGIN{EXCLUSIVE}
+                                               Wait until condition of await
+        ...                                    becomes true
+        AWAIT i >= 0;
+        ...
+     END f;                                    Parallelism
+                                               Body marked active executed as
+  BEGIN{ACTIVE}                                thread for each instance
+     ...
+     BEGIN{EXCLUSIVE}
+        i := 10; ....
+     END ...
+  END MyObject;
+
+                                                                                197
+The await Construct
+VAR                                     PROCEDURE Consume (): object;
+head, tail, available, free: INTEGER;     VAR x: object;
+buf: ARRAY N of object;                 BEGIN{EXCLUSIVE}
+                                          AWAIT(available # 0);
+PROCEDURE Produce (x: object);            DEC(available); x := buf[head];
+BEGIN{EXCLUSIVE}                          head := (head + 1) MOD N;
+  AWAIT(free # 0);                        INC(free); RETURN x
+  DEC(free); buf[tail] := x;            END Consume;
+  tail := (tail + 1) mod N;
+  INC(available);                                        tail
+END Produce;                                                    available
+
+
+
+
+                                                                       head
+
+                                                  free
+                                                                            198
+Signal-Wait Scenario
+
+  Monitor
+   P               Q           R
+   wait(S)         ….          ….
+   ….              signal(S)   signal(S)
+   wait(S)         ….          ….
+
+
+
+
+                                           199
+Signal-Wait Implementations
+
+ “Signal-And-Pass”                        “Signal-And-Continue”
+  ( aka Signal and Wait )
+
+                                 R                                   R
+
+                                   Q                                 Q
+                                   P                                 P
+wait
+                                                      end
+  signal                                less context switches
+
+
+
+
+                                                                           200
+Signal-Wait Implementations
+“Signal-And-Exit”
+
+( await queues have priority)
+                                    
+                                          R
+                                         Q
+                                         P
+    Await c
+               c true
+                        signal
+
+
+     current implementation in Active Oberon
+                                               201
+Why this is important? Let's try this:
+class Semaphore{
+   int number = 1; // number of threads allowed in critical section
+
+    synchronized void enter() {
+       if (number <= 0)
+          try { wait(); } catch (InterruptedException e) { };
+       number--;
+    }
+
+    synchronized void exit() {
+       number++;
+       if (number > 0)                                          Looks good, doesn't it?
+          notify();                                             But there is a problem.
+    }
+                                                                    Do you know?
+}
+
+                                                                                          202
+Java Monitor Queues
+
+                                                  monitor
+     method call
+
+                     waiting entry
+
+
+                            notification
+
+
+
+
+                                           wait
+                   waiting condition
+
+
+                                                            203
+Java Monitors = signal + continue
+synchronized void enter() {                       synchronized void exit() {
+   if (number <= 0)                                  number++;
+      try { wait(); }                                if (number > 0)
+      catch (InterruptedException e) {                  notify();
+};                                                }
+   number--;
+}
+
+                                          enter       number = 0
+                                                                                 R
+                    enter                                          number = -1
+                                                                                 Q
+     number = 1   number = 0          number =1
+                                                                                 P
+        enter                  exit
+
+                                                                                     204
+The cure.
+synchronized void enter() {                                  synchronized void exit()
+    while (number <= 0)                                      {
+                                                                number++;
+      try { wait();     }
+                                                                if (number > 0)
+      catch (InterruptedException e) { };
+                                                                   notify();
+    number--;                                                }
+}
+
+
+If, additionally, different threads evaluate different conditions, the notification has to
+be a notifyAll. In this example this is not required.
+
+
+
+                                                                                             205
+(In Active Oberon)
+Semaphore = object         class Semaphore{
+   number := 1: integer;      int number = 1;
+
+   procedure enter;            synchronized void enter() {
+   begin{exclusive}               while (number <= 0)
+      await number > 0;               try { wait();}
+      dec(number)                     catch (InterruptedException e) { };
+   end enter;                     number--;
+                               }
+   procedure exit;
+   begin{exclusive}            synchronized void exit() {
+      inc(number)                 number++;
+   end exit;                      if (number > 0)
+                                      notify();
+end Semaphore;                 }
+                           }
+
+
+
+                                                                        206
+2.2. ACTIVE OBJECT SYSTEM (A2)
+
+
+                                 207
+Modular Kernel Structure
+
+  Cover                        Kernel
+
+
+  Activity Scheduler           Objects
+
+
+  Module Loader          Modules         Heaps       Memory Management
+
+
+  Hardware Abstraction        Machine
+                                            Spin Locks
+
+                                                                         208
+Hardware support for atomic operations: Example
+
+
+   CMPXCHG mem, reg                           «The lock prefix causes certain
+   «compares the value in Register            kinds of memory read-modify-
+   A with the value in a memory               write instructions to occur
+   location If the two values are             atomically»
+   equal, the instruction copies the
+   value in the second operand to
+   the first operand and sets the ZF
+   flag in the flag regsiters to 1.
+   Otherwise it copies the value in
+   the first operand to A register
+   and clears ZF flag to 0»
+
+                                       From AMD64 Architecture
+                                       Programmer’s Manual
+                                                                                209
+Hardware support for atomic operations: Example
+
+
+
+    LDREX <rd>, <rn>                         STREX <rd>, <rm>, <rn>
+    «Loads a register from memory            «performs a conditional store to
+    and if the address has the               memory. The store only occurs if
+    shared memory attribute, mark            the executing processor has
+    the physical address as exclusive        exclusive access to the memory
+    access for the executing                 addressed»
+    processor in a shared monitor»
+
+
+
+                                        From ARM Architecture
+                                        Reference Manual
+                                                                                210
+Hardware support for atomic operations
+Typical instructions:                                     typically several orders of
+                                                          magnitute slower than simple
+• Test-And-Set (TAS),                                     read & write operations !
+
+            Example TSL register,flag (Motorola 68000)
+• Compare-And-Swap (CAS).
+      Example: LOCK CMPXCHG (Intel x86)
+      Example: CASA (Sparc)
+• Load Linked / Store Conditional.
+      Example LDREX/STREX (ARM),
+      Example LL / SC (MIPS)
+
+                                                                                     211
+TAS Semantics
+TAS(var s: word): boolean;
+   if (s == 0) then
+        s := 1;
+        return true;
+atomic
+
+
+
+
+   else
+        return false;
+   end;
+
+
+
+
+                             212
+Implementation of a spinlock using TAS
+Init(var lock: word);
+   lock := 0;
+
+
+Acquire (var lock: word)     Release (var lock: word)
+   repeat until TAS(lock);      lock = 0;
+
+
+
+
+                                                        213
+CAS Semantics
+CAS (var a:word, old, new: word): word;
+   oldval := a;
+   if (old = oldval) then
+atomic
+
+
+
+
+        a := new;
+   end;
+   return oldval;
+
+
+
+
+                                          214
+Implementation of a spinlock using CAS
+Init(lock)
+    lock = 0;
+
+
+Acquire (var lock: word)          Release (var lock: word)
+    repeat                           CAS(lock, 1, 0);
+        res := CAS(lock, 0, 1);
+    until res = 0;
+
+
+
+                                                             215
+API Machine
+implemented by
+I386.Machine.Mod, AMD64.Machine.Mod, Win32.Machine.Mod, Unix.Machine.Mod
+MODULE Machine;
+  TYPE
+   State* = RECORD (*processor state*) END;
+   Handler* = PROCEDURE {DELEGATE}(VAR state: State);              Low level locks
+
+   PROCEDURE ID* (): SIZE;
+
+   PROCEDURE AcquireObject(VAR locked: BOOLEAN);                   Processor management
+   PROCEDURE ReleaseObject(VAR locked: BOOLEAN);
+
+   PROCEDURE Acquire*(level: SIZE);
+   PROCEDURE Release*(level: SIZE);                                Virtual Memory Management
+
+   // paging support
+   // irq support
+END Machine.                                                       IRQs
+
+                                                                                               216
+API Heaps
+conceptually portable
+
+MODULE Heaps;
+                                                    Heap Management
+TYPE
+(* base object of heap blocks *)                    Allocation
+HeapBlock* = POINTER TO HeapBlockDesc;              Garbage Collector
+HeapBlockDesc* = RECORD … END;                      Finalizers
+RecordBlock* = POINTER TO RecordBlockDesc;
+RecordBlockDesc = RECORD (HeapBlockDesc) END;
+
+Finalizer* = PROCEDURE {DELEGATE} (obj: ANY);
+FinalizerNode* = POINTER TO RECORD
+   objWeak* {UNTRACED}: ANY;   (* weak reference to checked object *)
+   objStrong*: ANY; (* strong reference to object to be finalized *)
+   finalizer* {UNTRACED} : Finalizer;
+END;
+
+PROCEDURE AddFinalizer*(obj: ANY; n: FinalizerNode);
+PROCEDURE GetHeapInfo*(VAR total, free, largest: SYSTEM.SIZE)
+
+Procedures NewSys*, NewRec*, NewProtRec*, NewArr*
+
+                                                                        217
+API Modules
+portable
+
+MODULE Modules;
+  TYPE                                                 Module Loader
+   Module* = OBJECT (*module data*) END Module;        Loading
+                                                       Unloading
+   PROCEDURE ThisModule*(CONST name: ARRAY OF CHAR;
+                                                       Termination Handlers
+     VAR res: INTEGER;
+     VAR msg: ARRAY OF CHAR): Module;
+
+   PROCEDURE FreeModule*(CONST name: ARRAY OF CHAR;
+     VAR res: INTEGER; VAR msg: ARRAY OF CHAR);
+
+   PROCEDURE InstallTermHandler*
+     (h: TerminationHandler); (*called when freed*)
+
+   PROCEDURE Shutdown*(Mcode: INTEGER); (*free all*)
+
+END Modules.
+
+
+                                                                              218
+API Objects
+conceptually portable
+
+MODULE Objects;                                            Scheduler
+  TYPE                                                     Timer Interrupt
+   EventHandler* = PROCEDURE {DELEGATE};
+                                                           Process Synchronisation
+    PROCEDURE Yield*; (* to other processes *)             2nd Level Interrupt Handlers
+
+    PROCEDURE ActiveObject* (): ANY; (* current process *)
+
+    PROCEDURE SetPriority* (p: INTEGER); (*for current*)
+
+    PROCEDURE InstallHandler* (h: EventHandler; int: INTEGER);
+
+    PROCEDURE RemoveHandler*(h: EventHandler; int: INTEGER);
+
+    Procedures CreateProcess, Lock, Unlock, Await
+
+END Objects.
+
+
+
+                                                                                          219
+API Kernel
+conceptually portable
+
+
+MODULE Kernel;
+                                                      Kernel Cover
+  PROCEDURE GC*; (* activate garbage collector*)
+
+  TYPE
+  Timer* = OBJECT (*delay timer*);
+    PROCEDURE Sleep*(ms: SIZE);
+    PROCEDURE Wakeup*;
+  END Timer;
+
+   FinalizedCollection*=OBJECT
+          PROCEDURE Add*(obj: ANY; fin: Finalizer);
+          PROCEDURE Remove*(obj: ANY);
+          PROCEDURE Enumerate*(enum: Enumerator);
+
+END Kernel.
+
+
+                                                                     220
+Boot Procedure
+ Start BIOS Firmware
+ Load A2 Bootfile
+ Initialize modules
+      Module Machine
+      Module Heaps
+      …
+      Module Objects                          BP (boot processor)
+           Setup scheduler and self process
+      Module Kernel
+           Start all processors
+      …
+      Module Bootconsole
+           read configuration and
+            execute boot commands
+
+
+                                                                     221
+    Processor Startup
+            Start processor P (Bootprocessor)
+               1. Setup boot program                                      Machine.InitProcessors,
+               2. Enter processor IDs into table                          Machine.InitBootPage
+               3. Send startup message to P via APIC                      Machine.ParseMPConfig
+               4. Wait with timeout on started flag by P                  Machine.StartProcessor
+               Boot program (For each processor)
+               1. Set 32-bit runtime environment                          Machine.EnterMP
+               2. Initialize control registers, memory management, interrupt handling, APIC
+for all        3. Set started flag                                        Machine.StartMP
+processors     4. Setup Scheduler                                         Objects.Start
+
+               5.   Bootprocessor proceeds with boot console
+
+                                                                                                    222
+2.3. ACTIVITY MANAGEMENT
+
+
+                           223
+Life Cycle of Activities
+
+                    Running
+
+
+
+
+        Awaiting              Awaiting
+        Condition              Lock
+
+
+
+
+  NIL               Ready                Terminated
+
+
+                                                      224
+Runtime Data Structures
+running array
+ P         P         P     P
+                                                           global
+ 1         2         3     4     processor id
+
+
+
+object header                   object header               object header
+
+      P
+     PP
+                 P                 P
+                                  PP
+                                               NIL               NIL     P
+                                                                                per (monitor) object
+  cond          lock             cond         lock              cond    lock
+
+
+
+
+ready queues array                                                                   interrupt array
+
+ NIL       PP         P    PP    NIL    NIL
+                                                                       global        NIL   NIL   P     NIL   NIL   P
+          PP         PP   PP
+
+idle      low medium high        GC     RT           priority                         0    1     2     3     4     5   irq no.
+                                                                                                                            225
+Process Descriptors
+TYPE
+  Process = OBJECT
+     …
+     stack: Stack;
+     state: ProcessState;
+     preempted: BOOLEAN;
+     condition: PROCEDURE (slink: ADDRESS);
+     conditionFP: ADDRESS;
+     priority: INTEGER;
+     obj: OBJECT;
+     next: Process
+  END Process;
+
+  ProcessQueue = RECORD
+    head, tail: Process
+  END;
+
+VAR
+  ready: ARRAY NumPriorities OF ProcessQueue;
+  running: ARRAY NumProcessors OF Process;
+
+
+                                                226
+Process Dispatching
+PROCEDURE Enter (p: Process);                             P
+BEGIN
+  Put(ready[p.priority], p);
+  IF p.priority > maxReady THEN
+    maxReady := p.priority                                    NIL     PP     P
+                                                                            PP     PP   NIL   NIL
+                                                                     PP           PP
+  END
+END Enter;
+
+PROCEDURE Select (VAR new: Process; priority: integer);
+BEGIN
+  LOOP
+    IF maxReady < priority THEN new := nil; EXIT END;
+    Get(ready[maxReady], new);
+    IF(new # NIL) OR (maxReady = MinPriority) THEN
+                                                          P
+      EXIT
+    END;
+    maxReady := maxReady-1
+  END                                                         NIL    PP
+                                                                    PP
+                                                                            P
+                                                                           PP     PP
+                                                                                 PP
+                                                                                        NIL   NIL
+END Select;
+
+
+
+                                                                                                    227
+Process Creation
+PROCEDURE CreateProcess (body: ADDRESS; priority: INTEGER; obj: OBJECT);
+  VAR p: Process;
+BEGIN                                                           Running
+  NEW(p); NewStack(p, body, obj);
+  p.preempted := false;
+                                                      Awaiting          Awaiting
+  p.obj := obj; p.next := nil;                        Condition          Lock
+
+  RegisterFinalizer(p, FinalizeProcess);
+  Acquire(Objects); (* module lock *)             NIL            Ready           Terminated
+
+  IF priority # 0 THEN p.priority := priority
+  ELSE (* inherit priority of creator *)
+    p.priority := running[ProcessorID()].priority
+  END;
+  Enter(p);
+  Release(Objects)
+END CreateProcess;
+
+
+                                                                                              228
+Stack Management
+ Use virtual adressing
+ Allocate stack in page units
+ Use page fault for detecting stack overflow
+ Deallocate stack via garbage collector
+  (in process finalizer)
+
+             CreateProcess       Allocate first frame
+             Page fault          Allocate another frame
+             Finalize            Deallocate all frames
+
+                                                          229
+Memory Layout
+        4GB
+                Mappings
+     3.75 GB
+
+                 Stacks
+        3GB                 Devices
+               VIRTUAL       REAL
+       32MB
+                 Heap      Page Heap
+
+
+        1MB
+                             Heap      System RAM
+                Devices     Devices
+      640KB
+               Page Heap   Page Heap
+        4KB
+               Unmapped    Page Heap
+        0KB                                   230
+Stack Allocation
+
+ Stack
+
+
+ Stack
+         unmapped
+         unmapped    unmapped
+         unmapped    unmapped
+ Stack
+
+
+
+         initially   after extension   231
+Context Switch
+ Synchronous
+     Explicit
+          Terminate
+          Yield
+     Implicit
+          Awaiting condition
+          Mutual exclusion
+ Asynchronous
+     Preemption
+          Priority handling
+          Timeslicing
+
+
+                                232
+Synchronous Context Switch (1)
+PROCEDURE SwitchTo (VAR running: Process; new: Process);
+
+                                                        stack „bottom“
+                     Call SwitchTo
+
+Stack
+                       Return
+
+                                 procedure    running
+                                 activation    new
+                                 frame
+                                               retpc
+                                 fp            dlink
+
+                                 sp                       stack „top“
+
+
+
+                                                                         233
+Synchronous Context Switch (2)
+
+cur             Reduced                  new
+        FP      process state                    FP
+
+
+
+
+      running
+        new            (fp, sp)   (fp, sp)     running
+       retpc                                     new
+        dlink     fp                            retpc
+                                         fp      dlink
+                  sp
+                                         sp              234
+Asynchronous Context Switch
+
+  cur                                 new
+            Full process state
+
+
+
+
+  fp                  (fp, sp)   (fp, sp)
+
+
+
+            Registers saved
+            by interrupt              fp
+ sp
+
+
+
+
+                                      sp    235
+Stack Layout after Interrupt
+56 .SS
+52 .ESP ; or haltcode
+48 .EFLAGS                                       via interrupt/ IRETD
+44 .CS
+40 .EIP
+36 .EBP ; err pushed by processor or glue code
+32 .INT ; int number pushed by glue code         via Glue Code
+28 .EAX
+24 .ECX
+20 .EDX
+16 .EBX
+12 .ESP0                                         via PUSHAD/ POPAD
+08 .ERR ; (was: EBP, exchanged by glue code)
+04 .ESI
+00 .EDI
+
+
+state: State
+                                                                    236
+First Level Interrupt Code (1)
+PROCEDURE Interrupt;
+CODE {SYSTEM.i386}
+; called by interrupt handler (= glue code)
+   PUSHAD ; save all registers (EBP = error code)
+
+  … ; now call all handlers for this interrupt
+
+   POPAD ; now EBP = error code
+   POP EBP ; now EBP = INT
+   POP EBP ; now EBP = caller EBP
+   IRETD
+END Interrupt;
+
+
+
+
+                                                    237
+Switch Code (1)
+PROCEDURE Switch (VAR cur: Process; new: Process);
+BEGIN
+  cur.state.SP := SYSTEM.GETREG(SP);
+  cur.state.FP := SYSTEM.GETREG(FP);
+  cur := new;
+  IF ~cur.preempted then (* return from call *)
+    SYSTEM.PUTREG(SP, cur.state.SP);
+    SYSTEM.PUTREG(FP, cur.state.FP)
+    Release(Objects);
+  ELSE (* return from interrupt *)
+    cur.preempted := FALSE;
+    SYSTEM.PUTREG(SP, cur.state.SP);
+    PushState(cur.state.EFLAGS, cur.state.CS,
+      cur.state.EIP, cur.state.EAX, cur.state.ECX,
+      cur.state.EDX, cur.state.EBX, 0,
+      cur.state.EBP, cur.state.ESI, cur.state.EDI
+     );
+     Release(Objects);
+     JumpState
+                 POPAD
+  END
+                 IRETD
+END Switch;
+
+                                                                   synchronous/
+                                                     synchronous
+                                                                   asynchronous
+                                                                                  238
+Example 1: Termination
+PROCEDURE Terminate;
+                                                          Running
+  VAR new: Process;
+BEGIN
+  Acquire(Objects);                           Awaiting
+                                              Condition
+                                                                    Awaiting
+                                                                     Lock
+  Select(new, MinPriority);
+  Switch(running[ProcessorID()], new)   NIL               Ready                Terminated
+END Terminate;
+
+
+
+
+                                                                                        239
+Example 2: Yield
+PROCEDURE Yield;
+VAR id: INTEGER; new: Process;
+BEGIN
+  Acquire(Objects);                                      Running
+  id := ProcessorID();
+  Select(new, running[id].priority);
+  IF new # NIL THEN                          Awaiting              Awaiting
+    Enter(running[id]);                      Condition              Lock
+
+    Switch(running[id], new)
+  ELSE                                 NIL               Ready                Terminated
+    Release(Objects)
+  END
+END Yield;
+
+
+
+
+                                                                                           240
+Idle Activity in Objects
+Idle = OBJECT
+  BEGIN{ ACTIVE, SAFE, PRIORITY(PrioIdle)}
+    LOOP
+      REPEAT
+         Machine.SpinHint
+      UNTIL maxReady > MinPriority;
+      Yield
+    END
+  END Idle;
+
+
+
+
+                                             241
+Example: Timeslicing
+PROCEDURE Timeslice (VAR state: ProcessorState);
+                                                                                    Running
+VAR id: integer; new: Process;      reference to state on stack
+BEGIN Acquire(Objects);
+  id := ProcessorID();
+  IF running[id].priority # Idle THEN                                     Awaiting            Awaiting
+                                                                          Condition            Lock
+    Select(new, running[id].priority);
+    IF new # NIL THEN
+      running[id].preempted := true;                                                 Ready               Terminated
+                                                                      NIL
+      CopyState(state, running[id].state);
+      Enter(running[id]);
+      running[id] := new;
+      IF new.preempted then
+          new.preempted := false;
+          CopyState(new.state, state)
+      ELSE                                return from interrupt of new process
+          SwitchToState(new, state)
+      END                                 simulate return from procedure switch
+    END
+  END;
+  Release(Objects)
+END Timeslice;
+
+                                                                                 synchronous/
+                                                           asynchronous
+                                                                                 asynchronous
+                                                                                                                      242
+SwitchToState / CopyState
+Prepare the state on the stack such that a return from interrupt will equal a return from Switch procedure
+
+
+PROCEDURE SwitchToState(new: Process; VAR state: Machine.State);
+BEGIN
+state.SP := new.state.BP + AddressSize*2; (* effect of MOV ESP, EBP; POP EBP *)
+SYSTEM.GET (new.state.BP, state.BP); (* effect of POP *)
+SYSTEM.GET (new.state.BP + AddressSize, state.PC); (* effect of RET *)
+END SwitchToState;
+
+
+PROCEDURE CopyState* (CONST from: State; VAR to: State)
+BEGIN
+        to.EDI := from.EDI; to.ESI := from.ESI;
+        to.EBX := from.EBX; to.EDX := from.EDX;
+        to.ECX := from.ECX; to.EAX := from.EAX;
+        to.BP := from.BP; to.PC := from.PC;
+        to.CS := from.CS; to.FLAGS := from.FLAGS; to.SP := from.SP
+END CopyState;
+
+
+
+                                                                                                             243
+Context Switching Scenarios
+                                       Exchange
+                           from          fp, sp          to
+                       (synchronous                 (synchronous
+                        suspended)                   suspended)
+
+               Call                                            Return from
+              Switch                                             Switch
+   from                                                                            to
+ (running)                    set new                                          (running)
+                              fp, sp, pc           copy          Return
+             Interrupt
+                                                   state      from interrupt
+
+                         from                             to
+                    (asynchronous                   (asynchronous
+                                           copy
+                      suspended)                      suspended)
+                                           state
+                                                                                           244
+Synchronization
+ Object locking
+ Condition management
+
+
+
+
+                         245
+Object Descriptors
+ObjectHeader = RECORD
+  headerLock: BOOLEAN;
+  lockedBy: Process;                 Fields added
+  awaitingLock: ProcessQueue;        by system to objects
+  awaitingCondition: ProcessQueue;   with mutual exclusion
+  …
+
+                                     Type-specific
+                                     instance fields
+
+
+END;
+
+
+
+
+                                                             246
+Object Locking
+PROCEDURE Lock (obj: object);
+  VAR r, new: Process;                                          Running
+
+BEGIN
+   r := running[ProcessorID()];                     Awaiting              Awaiting
+                                                    Condition              Lock
+   AcquireObject(obj.hdr.headerLock);
+   IF obj.hdr.lockedBy = nil THEN
+                                              NIL               Ready                Terminated
+      obj.hdr.lockedBy := r;
+      ReleaseObject(obj.hdr.headerLock);
+   ELSE
+      Acquire(Objects);
+      Put(obj.hdr.awaitingLock, r);
+      ReleaseObject(obj.hdr.headerLock);
+      Select(new, MinPriority);
+      SwitchTo(running[ProcessorID()], new)
+   END
+END Lock;
+
+                                                                                                  247
+Object Unlocking
+                                                                         Running
+PROCEDURE Unlock (obj: object);
+VAR c: Process;
+                                                             Awaiting              Awaiting
+BEGIN                                                        Condition              Lock
+
+   c := FindCondition(obj.hdr.awaitingCondition)
+                                                         NIL             Ready                Terminated
+   AcquireObject(obj.hdr.headerLock);
+   IF c = NIL THEN
+      Get(obj.hdr.awaitingLock, c);          Atomic Lock Transfer
+   END;                                      Eggshell-Model !
+   obj.hdr.lockedBy := c
+   ReleaseObject(obj.hdr.headerLock);
+   IF c # NIL THEN
+      Acquire(Objects); Enter(c); Release(Objects)
+   END;
+END Unlock;
+
+
+                                                                                                           248
+Condition Management
+Condition Type
+  TYPE
+    Condition = PROCEDURE(fp: ADDRESS): BOOLEAN;
+
+Condition Boxing
+  PROEDURE $Condition(fp: ADDRESS): BOOLEAN;
+  BEGIN
+    RETURN ”condition from await statement”
+  END $Condition;
+
+Await Code
+  IF ~$Condition(FP) THEN
+    Await($Condition, FP, SELF)
+  END
+
+                                                   249
+AWAIT Code
+PROCEDURE Await (condition: Condition; fp: address; obj: object);
+VAR r, t, new: Process;
+BEGIN
+   AcquireObject(obj.hdr.headerLock);                                    Running
+   c := FindCondition(obj.hdr.awaitingCondition);
+   IF c = NIL THEN
+     Get(obj.hdr.awaitingLock, c);                           Awaiting              Awaiting
+                                                             Condition              Lock
+   END;
+   obj.hdr.lockedBy := c
+   Acquire(Objects);                                     NIL             Ready                Terminated
+   IF c # NIL THEN Enter(c) END;
+   r := running[ProcessorID()];
+   r.condition := condition;
+   r.conditionFP := fp;
+   Put(obj.hdr.awaitingCondition, r);
+   ReleaseObject(obj.hdr.headerLock);
+   Select(new, MinPriority);
+   SwitchTo(running[ProcessorID()], new)
+END Await;
+
+
+
+                                                                                                           250
+Condition Evaluation
+PROCEDURE FindCondition (VAR q: ProcessQueue): Process;
+VAR first, c: Process;
+BEGIN
+  Get(q, first);
+  IF first.condition(first.conditionFP) THEN
+     RETURN f
+  END;
+  Put(q, first);
+  WHILE q.head # first DO
+     Get(q, c);
+     IF c.condition(c.conditionFP) THEN
+       RETURN c
+     END;
+     Put(q, c)
+  END;
+  RETURN NIL
+END FindCondition;
+
+
+                                                          251
+

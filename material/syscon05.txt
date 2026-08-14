@@ -1,0 +1,532 @@
+1.5. I/O
+
+
+           154
+Serial Communication
+
+
+
+
+ Simplex     Half-Duplex   Duplex
+
+                                    155
+Serial Communication
+Master-Slave                 (Multi-)Master
+                             Multi-Slave
+Master               Slave
+                                   Master
+
+Master-Multi-Slave
+                                    Slave
+Master               Slave
+                                    Slave
+                     Slave
+                                    Slave
+
+
+                                              156
+Serial Communication
+Synchronous
+
+Master                 Slave
+
+
+Asynchronous
+
+Master                 Slave
+
+
+                               157
+Some Bus Types
+                Wires     Directionality     Synchrony          Distance    Speed typ.      Remarks
+                (+Gnd)                                          typ.
+RS-232          2/4 –7    full duplex        asynchronous       10 m        115kbps /       Point-to-Point
+                                             +synchronous                   1Mbps           Interference prone
+RS-485          2/4       half/full duplex   asynchronous       1000 m      Mbps            Differential Signalling
+SPI [aka SSP,   4         full duplex        synchronous        few cm      10 Mbps         Master-Multi-Slave
+Microwire]      [+Vcc]                                                                      with Slave select
+I2C             2         half duplex        synchronous        few m       100kbps-        Addressed Multi-Master
+[SMBus]         [+Vcc]                                                      3Mbps
+
+1-Wire          1         half duplex        time-slot based,   tens of m   15kbps/         Master-Multi-Slave
+                                             synchronous                    125kbps         Parasitic power
+USB 2.0         2         half-duplex        asynchronous       few m       12Mbits/        isochronous/ bulk/ interrupt
+                [+ Vcc]                                                     480 MBits       transfers
+                                                                                            Differential signalling
+USB 3.0         2+4       full-duplex        asynchronous       few m       5/10/20 GBits
+                [+DGnd                                                      (USB
+                + Vcc]                                                      3.0/3.1/3.2)
+
+                                                                                                                      158
+SPI
+
+                                SCLK
+                                MOSI
+                     shift                     shift
+Master             register     MISO         register   Slave
+                                 SS
+                                 SS
+
+
+
+
+SCLK: Serial bit-rate Clock
+MOSI: Master data Output, Slave data Input     shift
+                                             register   Slave
+MISO: Master data Input, Slave data Output
+SS: Slave Select
+
+                                                                159
+SPI
+ Four wire serial bus invented / named by Motorola
+ Serial connection between two or more devices (microprocessors, D/A converters)
+ Configurations
+      1 Master, 1 Slave (single slave mode)
+      1 Master, N Slaves (multiple slave mode)
+ Synchronous bidirectional data transfer
+ Data transfer initiated by Master
+ Bandwidth some KBits/s up to several MBits/s
+ Simple implementation in software
+ Used in a variety of devices, such as memory (flash, EEPROM), LCD displays and in all
+  MMC / SD cards
+
+
+                                                                                     160
+Communication
+
+
+SCLK
+
+SS
+
+MOSI
+
+MISO
+
+
+
+• Master configures the clock
+• Master selects slave (SS), followed by waiting period (if required by slave)
+
+                                                                                 161
+Communication
+
+
+SCLK
+
+SS
+
+MOSI
+
+MISO
+
+
+
+• Master configures the clock
+• Master selects slave (SS), followed by waiting period (if required by slave)
+• Clock starts toggling in first active clock cycle
+                                                                                 162
+    Communication
+
+
+    SCLK
+
+    SS
+
+    MOSI                         Bit[7]    Bit[6]    Bit[5]   Bit[1]   Bit[0]   End of transfer data state
+
+
+
+    MISO
+
+
+
+•   Full duplex data transmission in each cycle
+     •     Master sends bit over MOSI line, slave reads bit
+
+
+                                                                                                             163
+    Communication
+                              sampling
+
+
+    SCLK
+
+    SS
+
+    MOSI                          Bit[7]   Bit[6]    Bit[5]            Bit[1]   Bit[0]   End of transfer data state
+
+
+
+    MISO      undefined        Bit[7]      Bit[6]    Bit[5]            Bit[1]   Bit[0]            undefined
+
+
+
+                                  MSB                         8 bits            LSB
+
+•   Full duplex data transmission in each cycle
+     •     Master sends bit over MOSI line, slave reads bit
+     •     Slave sends bit over MISO line, master reads bit
+•   When no data is to be transmitted any more, master stops toggling the clock                                       164
+Polarity
+
+
+       Polarity = 0                                                                             idle=low
+SCLK
+
+       Polarity = 1                                                                         idle=high
+
+
+                      Bit[7]   Bit[6]   Bit[5]   Bit[1]   Bit[0]   End of transfer data state
+
+
+
+
+                                                                                                       165
+Phase
+                 first edge
+
+       Phase = 0
+SCLK
+       Phase = 1
+          second edge
+
+                    Bit[7]    Bit[6]   Bit[5]   Bit[1]   Bit[0]   End of transfer data state
+
+
+
+
+                                                                                               166
+SPI – Data Transfer
+ Master configures the clock
+ Master selects slave (SS), followed by waiting period (if required by slave)
+ Full duplex data transmission in each cycle
+    Master sends bit over MOSI line, slave reads bit
+    Slave sends bit over MISO line, master reads bit
+ Two shift registers, one in slave, one in master for transfer
+ When no data is to be transmitted any more, master stops toggling the clock
+
+
+ No acknowledgement mechanism
+ No device interrupts
+
+
+
+                                                                                 167
+Programming SPI
+1. Bit-Banging
+
+
+Master
+       GPIO Pins
+
+
+
+
+                   168
+Programming SPI
+1. Bit-Banging
+FOR i := 7 TO 0 BY -1 DO
+ IF ODD(ASH(data,-i)) THEN
+  Platform.WriteBits(Platform.GPSET0, MOSI);
+ ELSE
+  Platform.WriteBits(Platform.GPCLR0, MOSI);
+ END;
+ Kernel.MicroWait(HalfClock);
+ Platform.WriteBits(Platform.GPSET0, CLOCK);
+ Kernel.MicroWait(HalfClock);
+ Platform.WriteBits(Platform.GPCLR0, CLOCK);
+END;
+
+                                               169
+Programming SPI
+2. Using a Controller
+
+
+Master
+SPI Controller
+
+
+
+
+                        170
+Programming SPI
+2. Using a Controller
+(* start transition *)
+Platform.SetBits(Platform.SPI_CS, {TA});
+
+REPEAT UNTIL TXD IN Platform.ReadBits(Platform.SPI_CS);
+
+Platform.WriteWord(Platform.SPI_FIFO, data);
+junk := Platform.ReadWord(Platform.SPI_FIFO);
+
+REPEAT UNTIL DONE IN Platform.ReadBits(Platform.SPI_CS);
+
+(* transfer inactive *)
+Platform.ClearBits(Platform.SPI_CS, {TA});
+                                                           171
+BCM 2835 Registers
+
+CS -- Control and Status   FIFO Register             CLK
+Chip Select                Data                      Clock Divider
+FIFO Status
+Transfer Progress
+Interrupts                                           Other
+Polarity & Phase            Write:         Read:     DMA Control
+                            TX Fifo        RX Fifo   Special Mode Control
+
+
+
+
+                                                                            172
+MAX7219 8-Digit LED Display Driver
+
+
+
+
+                                 Max7219 Specification, p.5
+
+                                                        173
+MAX7219 8-Digit LED Display Driver
+
+
+
+
+                                 Max7219 Specification, p.6
+
+                                                        174
+MMC and SD Cards
+ Low cost memory system for persistent data on „solid state mass
+  storage“ (for example flash memory cards)
+ Separate bus system
+      1 master, N slaves (cards)
+      typically 1 master for one card
+ Serial & synchronous transfer of commands and data
+      Sequential read/ write
+                                                 Power       Bus
+      Block read/ write                         Supply      Master
+
+                                                                      Multi Media Card Bus
+
+
+
+
+                                                 Card     Card         Card
+                                                 (I/O)    (ROM)        (Flash)
+                                                                                             175
+MMC System Interaction
+
+                            Command and
+                              Response             Clock for
+                               Channel           synchronous
+                                                   transfer
+
+
+      Host (BCM 2835)                                                               SD Card
+                                           CLK
+       CPU                                 CMD
+       Core
+                EMMC
+
+
+
+
+                                                        SD Card Pins
+                              GPIO Pins
+               Controller                  DAT                          SD Card
+                                                                       Interface
+                                                                       Controller
+
+
+
+                                                                                       Memory
+
+
+
+
+                               Bidirectional
+                              Data Channels
+
+                                                                                                176
+SD Card
+
+                              VDD
+           DAT2   CMD               CLK         DAT0
+              DAT3                                DAT1
+             OCR[31:0]
+             CID[127:0]
+
+
+
+
+                                                     Power On Detection
+             RCA[15:0]
+             DSR[15:0]      Card Interface
+             CSD[127:0]     Controller
+                                             reset
+             SCR[63:0]
+             SSR[511:0]
+             CSR[31:0]
+
+                 Memory Core Interface       reset
+
+
+
+
+          Memory Core
+
+
+
+                                                                          SD Physical Layer Spec. P. 12   177
+SD Mode vs SPI Mode
+
+                     Dat3         VDD         GND          Dat1
+              Dat2          CMD         CLK         Dat0
+
+
+
+
+                       (Micro) SD Card Header
+
+
+
+
+                                                                  178
+SD Mode vs SPI Mode
+
+                     Dat3         VDD         GND          Dat1
+              Dat2          CMD         CLK         Dat0
+
+
+
+
+                     CS DI VDD CLK GND DO
+                      (Micro) SPI-MODE
+                              SD Card Header
+
+
+
+
+                                                                  179
+Example: Block Read/ Write Operation (SPI mode)
+ Read          from host to card                         from card to host               data from card to host                      stop command
+                                                                                                                                      stops data transfer
+
+          DO                command                                                                                             command
+
+          DI                           response          data block           crc          data block        crc       data block       crc         response
+                                      block read operation
+                                                                                                                                        data stop operation
+                                                                   multiple block read
+
+
+
+ Write
+                                                                                    data from host to card                          stop command
+               from host to card               from card to host                                                                    stops data transfer
+                                                                                                     busy from card to host
+          DO               command                    data block         crc                             data block           crc    command
+
+          DI                          response                          response             busy                                                           response   busy
+                                                 block write operation                                                              data stop operation
+
+                                                                                    multiple block write
+
+                                                                                                                                       SanDisk SD Card Product Manual 2.2
+
+                                                                                                                                                                            180
+SD Memory Card State Diagram Example
+(Card Identification)
+
+
+
+
+                                       181
+RS232
+Terminal [DTE]                              Data Set [DCE]
+                                            (Modem)
+                           TxD
+         UART              RxD              UART
+                          GND
+
+
+
+                            +
+                         RTS/RTR
+                           CTS
+                 if Hardware Flow Control
+
+
+
+                                                             182
+RS232 Signalling
+
+                    Sampling in the middle of bit intervals
+
+                                                                                               Time
+
+ [+3v , +15 v]
+
+ 0v
+                                 LSB                                     MSB
+ [-3v ,-15 v]
+                   (idle)                                                             (idle)
+
+
+
+                 start bit                      8 data bits
+                 starts the local clock       (+parity, if applicable)
+                                                                          1-2 stop bit(s)
+
+
+
+
+                                                                                                      183
+UART
+Universal Asynchronous Receiver/ Transmitter
+ Serial transmission of individual bits in byte
+  packets (lowest significant bit first)
+ Configurable                                                      source: Wikipedia
+
+      Number of data bits per byte: 5, 6, 7, 8
+      Parity: odd, even, none
+      Number of stop bits: 1, 1.5, 2
+      Transfer rate in bps (bits per second): 75, 110, 300,... ,
+       115200
+
+                                                                                        184
+                                                                             PROCEDURE UARTHandler( uart: Uart );
+                                                                             VAR pending: SET;
+
+Implementation                                                               BEGIN
+                                                                               pending :=
+                                                                             Platform.ReadBits(Platform.UART_MIS);
+                                                                               IF (Platform.RXMIS IN pending)
+                                                                               OR (Platform.RTIM IN pending) THEN
+                                                                                  EmptyFIFO( uart );
+                                                                               END;
+              in                      out                                      IF Platform.TXMIS IN pending THEN
+                                                                                  FillFIFO( uart );
+                                                   Port                        END;
+                                                                               Kernel.EnableIRQ(
+                                            2.                    Sender     Platform.UartInstallIrq , TRUE );
+Send                                                               Line
+                                                                             END UARTHandler;
+                                            1.
+                                            IRQ   Sender FIFO
+
+                     Sender buffer                      Trigger
+                                                         level    Hardware
+Application         Receiver buffer
+                                                       reached
+               in
+                                            IRQ   Receiver FIFO
+                                            1.
+                                                                  Receiver
+Receive                                                             Line
+                                            2.
+                                                   Port
+              out
+                    UART Driver                        UART
+                                                                                                         185
+
